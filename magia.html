@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>La stanza magica · prova</title>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+<script src="chrome.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #12151c; color: #f2f2f2; font-family: system-ui, "Segoe UI", Roboto, sans-serif; user-select: none; }
+  canvas { position: fixed; inset: 0; }
+  #cam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; display: none; }
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  #su { position: absolute; left: 12px; top: 12px; font-weight: 700; font-size: 1.25rem; text-shadow: 0 1px 4px #000; line-height: 1.5; }
+  #dove { position: absolute; left: 0; right: 0; bottom: 26px; text-align: center; font-weight: 700; font-size: 1.05rem; text-shadow: 0 1px 4px #000; padding: 0 16px; }
+  #fr { position: absolute; left: 50%; top: 50%; width: 0; height: 0; display: none; }
+  #fr i { position: absolute; left: 100px; top: -20px; border-left: 36px solid #ffd34d; border-top: 20px solid transparent; border-bottom: 20px solid transparent; filter: drop-shadow(0 0 6px #000); }
+  #mira { position: absolute; left: 50%; top: 50%; width: 120px; height: 120px; margin: -60px 0 0 -60px; }
+  #lampo { position: absolute; inset: 0; opacity: 0; }
+  #msg { position: absolute; left: 20px; right: 20px; top: 30%; text-align: center; font-size: 1.7rem; font-weight: 800; text-shadow: 0 2px 8px #000; opacity: 0; transition: opacity .4s; }
+  #entra, #fine { position: fixed; inset: 0; border: 0; background: #12151cee; color: #f2f2f2; font: 700 1.5rem system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; z-index: 5; pointer-events: auto; }
+  #fine { display: none; background: #12151ccc; }
+  #entra b, #fine b { background: #b98cff; color: #170d2b; padding: 18px 34px; border-radius: 999px; font-size: 1.6rem; }
+  small { font-size: .95rem; font-weight: 400; opacity: .85; max-width: 19rem; text-align: center; line-height: 1.4; }
+  #err { color: #ff9a8a; font-size: .95rem; font-weight: 400; max-width: 18rem; text-align: center; }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted></video>
+<div id="hud">
+  <div id="su"></div>
+  <svg id="mira" viewBox="0 0 120 120"><circle cx="60" cy="60" r="54" fill="none" stroke="#fff9" stroke-width="3" stroke-dasharray="8 8"/><circle id="anello" cx="60" cy="60" r="54" fill="none" stroke="#7ff6ff" stroke-width="6" stroke-dasharray="0 400" transform="rotate(-90 60 60)"/></svg>
+  <div id="fr"><i></i></div>
+  <div id="dove"></div>
+  <div id="msg"></div>
+  <div id="lampo"></div>
+  <button id="fine"><span id="finet"></span><b>Rigioca</b></button>
+</div>
+<button id="entra"><span>La stanza magica</span><b>Entra</b><small>In fondo alla stanza c'è una porta chiusa. Cammina a prendere le tre chiavi. Gli spiriti di luce ti vengono incontro: tienili nel cerchio per scacciarli. Poi attraversa la porta.<br><br>Serve un po' di spazio libero: tre metri davanti a te.</small><span id="err"></span></button>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const $ = id => document.getElementById(id), PAR = new URLSearchParams(location.search);
+const ALT = +(PAR.get('alto') || 1.25), LUNGO = +(PAR.get('spazio') || 3), PASSO = +(PAR.get('passo') || 0.65);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local');
+document.body.insertBefore(renderer.domElement, $('hud'));
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.02, 60);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.2));
+const sole = new THREE.DirectionalLight(0xffffff, 1.4); sole.position.set(1, 3, 2); scene.add(sole);
+addEventListener('resize', () => { if (renderer.xr.isPresenting) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+// ---------- mattoni ----------
+const sfumo = (() => { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,.9)'); g.addColorStop(.4, 'rgba(255,255,255,.35)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
+function alone(col, s, op = 0.5) { const a = new THREE.Sprite(new THREE.SpriteMaterial({ map: sfumo, color: col, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false })); a.scale.setScalar(s); return a; }
+function ombra(s) { const o = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: sfumo, color: 0, transparent: true, opacity: 0.55, depthWrite: false })); o.rotation.x = -Math.PI / 2; o.scale.setScalar(s); o.renderOrder = -1; return o; }
+function chiave() {
+  const g = new THREE.Group(), giro = new THREE.Group(); g.add(giro); g.userData.giro = giro;
+  const oro = new THREE.MeshStandardMaterial({ color: 0xffc233, metalness: 1, roughness: 0.2, emissive: 0xff9a10, emissiveIntensity: 0.35 });
+  const an = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.018, 14, 36), oro); an.position.y = 0.1; giro.add(an);
+  const gemma = new THREE.Mesh(new THREE.OctahedronGeometry(0.03), new THREE.MeshStandardMaterial({ color: 0x9d6bff, emissive: 0x8a4dff, emissiveIntensity: 1.6 })); gemma.position.y = 0.1; giro.add(gemma);
+  const asta = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.2, 14), oro); asta.position.y = -0.055; giro.add(asta);
+  for (const [y, w] of [[-0.11, 0.05], [-0.145, 0.035]]) { const d = new THREE.Mesh(new THREE.BoxGeometry(w, 0.018, 0.014), oro); d.position.set(w / 2, y, 0); giro.add(d); }
+  g.add(alone(0xffc83c, 0.7)); const o = ombra(0.34); g.add(o); g.userData.ombra = o;
+  return g;
+}
+// personaggi «a ologramma»: il modello 3D vero disegnato come luce (bordo acceso, righe che scorrono, sfarfallio)
+const oloMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { t: { value: 0 }, c1: { value: new THREE.Color(0x7a2cff) }, c2: { value: new THREE.Color(0xff5ad0) } },
+  vertexShader: 'varying vec3 n, v; varying float y; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); n = normalize(normalMatrix * normal); v = normalize(-mv.xyz); y = (modelMatrix * vec4(position, 1.0)).y; gl_Position = projectionMatrix * mv; }',
+  fragmentShader: `uniform float t; uniform vec3 c1, c2; varying vec3 n, v; varying float y;
+    void main(){ float f = pow(1. - abs(dot(normalize(n), normalize(v))), 1.8); float righe = .72 + .28 * sin(y * 170. - t * 7.); float sf = .92 + .08 * sin(t * 31.) * sin(t * 11.);
+      vec3 c = mix(c1, c2, f) * (.55 + 1.5 * f) + vec3(1.) * pow(f, 6.) * .6; gl_FragColor = vec4(c * righe * sf, (.30 + .85 * f) * righe * sf); }` });
+let SPIRITO = null;
+new GLTFLoader().load('ar/spirito.glb', g => { const m = g.scene, b = new THREE.Box3().setFromObject(m), d = b.getSize(new THREE.Vector3()), k = 0.42 / d.y; m.scale.setScalar(k); b.getCenter(d); m.position.set(-d.x * k, -d.y * k, -d.z * k);
+  m.traverse(x => { if (x.isMesh) x.material = oloMat; }); SPIRITO = new THREE.Group(); SPIRITO.add(m); }, undefined, () => {});
+function creatura() {
+  if (SPIRITO) { const g = new THREE.Group(), c = SPIRITO.clone(); g.add(c); g.userData.corpo = c; g.add(alone(0xb04dff, 0.95, 0.3)); const o = ombra(0.5); o.material.color.setHex(0x3a0a66); o.material.blending = THREE.AdditiveBlending; o.material.opacity = 0.5; g.add(o); g.userData.ombra = o; return g; }
+  const g = new THREE.Group(), buio = new THREE.MeshStandardMaterial({ color: 0x0b0714, roughness: 0.9, transparent: true, opacity: 0.93 });
+  const geo = new THREE.SphereGeometry(0.17, 32, 24), p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (y < 0) { const a = Math.atan2(p.getZ(i), p.getX(i)), k = 1 + 0.25 * Math.sin(a * 6) * (-y / 0.17); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); p.setY(i, y * 1.5); } }
+  geo.computeVertexNormals(); const c = new THREE.Mesh(geo, buio); g.add(c); g.userData.corpo = c;
+  const occhio = new THREE.MeshBasicMaterial({ color: 0xffb020 });
+  for (const s of [-1, 1]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.03, 14, 10), occhio); e.scale.set(1, 0.6, 0.5); e.position.set(s * 0.06, 0.03, 0.15); e.rotation.z = -s * 0.4; g.add(e); }
+  g.add(alone(0x6a2cff, 0.9, 0.35)); const o = ombra(0.5); g.add(o); g.userData.ombra = o;
+  return g;
+}
+const portaMat = new THREE.ShaderMaterial({ transparent: true, side: THREE.DoubleSide, uniforms: { t: { value: 0 }, ap: { value: 0 } },
+  vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform float t, ap; varying vec2 u;
+    void main(){ vec2 p = u - .5; p.y *= 1.9; float r = length(p), a = atan(p.y, p.x);
+      float v = .5 + .5 * sin(a * 3. + r * 14. - t * 3.); vec3 vort = mix(vec3(.25, .05, .6), vec3(.3, .95, 1.), v) * (1.3 - r) + vec3(1., .9, .6) * smoothstep(.25, 0., r);
+      float assi = .5 + .5 * step(.5, fract(u.x * 4.)); vec3 legno = vec3(.20, .11, .07) * (.7 + .3 * assi) * (.8 + .2 * sin(u.y * 40.));
+      gl_FragColor = vec4(mix(legno, vort, ap), 1.); }` });
+function porta() {
+  const g = new THREE.Group(), pietra = new THREE.MeshStandardMaterial({ color: 0x4b4660, roughness: 0.8, emissive: 0x5b2cff, emissiveIntensity: 0.25 });
+  for (const s of [-1, 1]) { const c = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.9, 0.16), pietra); c.position.set(s * 0.5, 0.95, 0); g.add(c); }
+  const arco = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.08, 12, 32, Math.PI), pietra); arco.position.y = 1.9; g.add(arco);
+  const anta = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 1.9), portaMat); anta.position.y = 0.95; g.add(anta);
+  const lun = new THREE.Mesh(new THREE.CircleGeometry(0.43, 32, 0, Math.PI), portaMat); lun.position.y = 1.9; g.add(lun);
+  g.userData.gemme = [-1, 0, 1].map(i => { const m = new THREE.Mesh(new THREE.OctahedronGeometry(0.05), new THREE.MeshStandardMaterial({ color: 0x2a2440, emissive: 0x000000, emissiveIntensity: 2 })); m.position.set(i * 0.2, 2.22 - Math.abs(i) * 0.06, 0.1); g.add(m); return m; });
+  const al = alone(0x8a4dff, 2.6, 0.3); al.position.y = 1.1; g.add(al); g.userData.alone = al; g.add(ombra(1.6));
+  return g;
+}
+
+// ---------- suoni e voce ----------
+let AC = null;
+function suona(f, d = 0.15, tipo = 'sine', vol = 0.15, f2 = 0) { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime;
+  o.type = tipo; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); o.connect(g).connect(AC.destination); o.start(t); o.stop(t + d); } catch (e) {} }
+function parla(t) { try { const u = new SpeechSynthesisUtterance(t); u.lang = 'it-IT'; u.rate = 1.05; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {} }
+let msgT = 0; function messaggio(t, voce = true) { $('msg').textContent = t; $('msg').style.opacity = 1; clearTimeout(msgT); msgT = setTimeout(() => $('msg').style.opacity = 0, 3200); if (voce) parla(t); }
+function lampo(col) { $('lampo').style.background = col; lampoV = 1; }
+let lampoV = 0;
+
+// ---------- ingresso ----------
+let attivo = false, sim = false, come = 'finta', tAvvio = 0, pronto = false, passi = false;
+const metaP = new THREE.Vector3();
+const eul = new THREE.Euler(), q = new THREE.Quaternion(), qGiu = new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2), qS = new THREE.Quaternion(), ZZ = new THREE.Vector3(0, 0, 1);
+async function sensori() {
+  const flusso = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+  $('cam').srcObject = flusso; $('cam').style.display = 'block'; await $('cam').play();
+  if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) { try { await DeviceOrientationEvent.requestPermission(); await DeviceMotionEvent.requestPermission(); } catch (e) {} }
+  let ass = false;
+  const gira = e => { if (e.alpha == null) return; if (e.type === 'deviceorientationabsolute') ass = true; else if (ass) return;
+    const r = Math.PI / 180; eul.set(e.beta * r, e.alpha * r, -e.gamma * r, 'YXZ');
+    q.setFromEuler(eul).multiply(qGiu).multiply(qS.setFromAxisAngle(ZZ, -(screen.orientation && screen.orientation.angle || 0) * r)); camera.quaternion.slerp(q, 0.35); };
+  addEventListener('deviceorientationabsolute', gira); addEventListener('deviceorientation', gira);
+  let media = 9.8, ultimo = 0;                                // contapassi
+  addEventListener('devicemotion', e => { const a = e.accelerationIncludingGravity; if (!a || a.x == null) return; const m = Math.hypot(a.x, a.y, a.z); media = media * 0.92 + m * 0.08;
+    if (m - media > 1.1 && performance.now() - ultimo > 330) { ultimo = performance.now(); faiPasso(); } });
+  passi = true;
+}
+function faiPasso() { const e = camera.matrixWorld.elements, f = new THREE.Vector3(-e[8], 0, -e[10]); if (f.length() < 0.2) return; metaP.addScaledVector(f.normalize(), PASSO); }
+$('entra').onclick = async () => {
+  $('err').textContent = ''; suona(440, 0.05, 'sine', 0.01);
+  let ok = false;
+  if (!PAR.has('sensori') && navigator.xr && await navigator.xr.isSessionSupported('immersive-ar').catch(() => false)) {
+    try { const s = await navigator.xr.requestSession('immersive-ar', { optionalFeatures: ['dom-overlay'], domOverlay: { root: $('hud') } }); await renderer.xr.setSession(s); ok = true; come = 'AR'; s.addEventListener('end', () => location.reload()); } catch (e) {}
+  }
+  if (!ok && navigator.maxTouchPoints > 0 && /android|iphone|ipad/i.test(navigator.userAgent)) {
+    come = 'sensori'; try { await sensori(); } catch (e) { $('err').textContent = 'La fotocamera non si è accesa: consenti il permesso e tocca di nuovo.'; return; }
+  } else if (!ok) {                                           // computer: trascina per guardare, frecce o WASD per camminare
+    sim = true; let giu = null, ax = 0, ay = 0; const tasti = {};
+    addEventListener('pointerdown', e => giu = [e.clientX, e.clientY]); addEventListener('pointerup', () => giu = null);
+    addEventListener('pointermove', e => { if (!giu) return; ay += (e.clientX - giu[0]) * 0.005; ax += (e.clientY - giu[1]) * 0.005; giu = [e.clientX, e.clientY]; camera.rotation.set(Math.max(-1.4, Math.min(1.4, ax)), ay, 0, 'YXZ'); });
+    addEventListener('keydown', e => tasti[e.key.toLowerCase()] = 1); addEventListener('keyup', e => tasti[e.key.toLowerCase()] = 0);
+    setInterval(() => { const a = (tasti.w || tasti.arrowup ? 1 : 0) - (tasti.s || tasti.arrowdown ? 1 : 0), l = (tasti.d || tasti.arrowright ? 1 : 0) - (tasti.a || tasti.arrowleft ? 1 : 0); if (!a && !l) return;
+      const e = camera.matrixWorld.elements; camera.position.x += (-e[8] * a + e[0] * l) * 0.03; camera.position.z += (-e[10] * a + e[2] * l) * 0.03; }, 16);
+  }
+  $('entra').style.display = 'none'; tAvvio = performance.now(); attivo = true;
+};
+$('fine').onclick = () => location.reload();
+
+// ---------- il livello ----------
+const O = new THREE.Vector3(), F = new THREE.Vector3(0, 0, -1), RT = new THREE.Vector3(1, 0, 0);
+let pav = 0, PORTA = null, CHIAVI = [], OMBRE = [], guida = null, prese = 0, cuori = 3, aperta = 0, finito = false, prossima = 0, punti = 0, puntata = null, tenuta = 0, intocc = 0;
+const mondo = (x, z, y) => new THREE.Vector3(O.x + RT.x * x + F.x * z, pav + y, O.z + RT.z * x + F.z * z);
+function prepara(cam, P) {
+  const e = cam.matrixWorld.elements; F.set(-e[8], 0, -e[10]); if (F.length() < 0.2) F.set(0, 0, -1); F.normalize(); RT.set(-F.z, 0, F.x); O.copy(P); pav = P.y - ALT;
+  PORTA = porta(); PORTA.position.copy(mondo(0, LUNGO, 0)); PORTA.rotation.y = Math.atan2(-F.x, -F.z); scene.add(PORTA);
+  const k = LUNGO / 3;
+  for (const [x, z, y] of [[-0.9, 1.1 * k, 1.0], [1.0, 1.8 * k, 0.75], [-0.7, 2.5 * k, 1.15]]) { const c = chiave(); c.position.copy(mondo(x, z, y)); c.userData.y0 = c.position.y; scene.add(c); CHIAVI.push(c); }
+  guida = new THREE.Group(); scene.add(guida);
+  new GLTFLoader().load('ar/alieno.glb', g => { const m = g.scene, b = new THREE.Box3().setFromObject(m), d = b.getSize(new THREE.Vector3()), s = 0.2 / d.y; m.scale.setScalar(s); b.getCenter(d); m.position.set(-d.x * s, -d.y * s, -d.z * s);
+    m.traverse(x => { if (x.isMesh && x.material) { x.material.normalMap = null; x.material.color.multiplyScalar(0.72); x.material.envMapIntensity = 0.6; } }); guida.add(m); }, undefined, () => {});
+  guida.add(alone(0x7dff8a, 0.45, 0.4));
+  prossima = performance.now() + 5000; pronto = true; scrivi();
+  messaggio('Prendi le tre chiavi. Ti faccio strada io.');
+}
+function scrivi() { $('su').innerHTML = '❤'.repeat(cuori) + '<span style="opacity:.3">' + '❤'.repeat(3 - cuori) + '</span><br>🔑 ' + prese + ' / 3 &nbsp; ✦ ' + punti; }
+function nasce(P) {
+  const a = Math.random() * 6.283, r = 2.6 + Math.random() * 0.8, c = creatura(); c.position.set(P.x + Math.sin(a) * r, pav + 1.0 + Math.random() * 0.4, P.z + Math.cos(a) * r);
+  c.userData.nata = performance.now(); c.userData.fase = Math.random() * 6; c.scale.setScalar(0.01); scene.add(c); OMBRE.push(c); suona(140, 0.5, 'sawtooth', 0.05, 70);
+}
+function fineLivello(vinto) {
+  finito = true; for (const c of OMBRE) scene.remove(c); OMBRE = [];
+  $('finet').innerHTML = vinto ? 'Livello 1 superato!<br><small>Punti: ' + punti + '. Il livello 2 arriva presto.</small>' : 'Gli spiriti ti hanno preso.<br><small>Riprova: tienili nel cerchio prima che ti tocchino.</small>';
+  $('fine').style.display = 'flex'; if (vinto) { lampo('#fff'); [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => suona(f, 0.3, 'triangle', 0.15), i * 130)); parla('Livello superato!'); } else { suona(200, 0.8, 'sawtooth', 0.15, 60); parla('Gli spiriti ti hanno preso.'); }
+}
+
+// ---------- ciclo ----------
+const P = new THREE.Vector3(), V = new THREE.Vector3(), INV = new THREE.Matrix4(), D = new THREE.Vector3();
+let tPrima = 0;
+function occhio() { return renderer.xr.isPresenting ? renderer.xr.getCamera() : camera; }
+renderer.setAnimationLoop(ms => {
+  const t = ms / 1000, dt = Math.min(0.1, t - tPrima), ora = performance.now(); tPrima = t;
+  if (passi) camera.position.lerp(metaP, Math.min(1, dt * 5));
+  renderer.render(scene, camera);
+  if (lampoV > 0) { lampoV -= dt * 2.2; $('lampo').style.opacity = Math.max(0, lampoV * 0.45); }
+  if (!attivo) return;
+  const cam = occhio(); cam.updateMatrixWorld(); P.setFromMatrixPosition(cam.matrixWorld); INV.copy(cam.matrixWorld).invert();
+  if (!pronto) { $('dove').textContent = 'Tieni il telefono dritto davanti a te…'; if (ora - tAvvio > (sim ? 100 : 1800)) prepara(cam, P); return; }
+  portaMat.uniforms.t.value = t; oloMat.uniforms.t.value = t; portaMat.uniforms.ap.value = aperta;
+  if (prese >= 3 && aperta < 1) aperta = Math.min(1, aperta + dt * 0.8);
+  PORTA.userData.alone.material.opacity = 0.25 + 0.5 * aperta + 0.08 * Math.sin(t * 2);
+  if (finito) return;
+
+  // chiavi
+  let meta = null;
+  for (const c of CHIAVI) { if (c.userData.presa) continue; if (!meta) meta = c;
+    c.position.y = c.userData.y0 + 0.05 * Math.sin(t * 2 + c.position.x); c.userData.giro.rotation.y = t * 1.6; c.userData.ombra.position.y = pav - c.position.y;
+    if (c.position.distanceTo(P) < 0.55) { c.userData.presa = true; scene.remove(c); prese++; punti += 5; scrivi(); lampo('#ffd34d'); suona(880, 0.12, 'triangle', 0.2); setTimeout(() => suona(1320, 0.25, 'triangle', 0.2), 110); try { navigator.vibrate && navigator.vibrate(40); } catch (e) {}
+      const gm = PORTA.userData.gemme[prese - 1]; gm.material.color.setHex(0xffd34d); gm.material.emissive.setHex(0xffb020);
+      messaggio(prese < 3 ? (prese === 1 ? 'Una! Ne mancano due.' : 'Due! Ne manca una.') : 'La porta si apre: attraversala!'); if (prese === 3) [392, 523, 659].forEach((f, i) => setTimeout(() => suona(f, 0.5, 'sine', 0.15), i * 160)); }
+  }
+  const dest = meta ? meta.position : D.copy(PORTA.position).setY(pav + 1.2);
+  // l'alieno fa strada: sta sopra la prossima meta
+  guida.position.lerp(V.copy(dest).setY(dest.y + 0.38 + 0.04 * Math.sin(t * 3)), Math.min(1, dt * 2.5)); guida.rotation.y = Math.atan2(P.x - guida.position.x, P.z - guida.position.z) + 0.3 * Math.sin(t);
+  // la porta: con tre chiavi ci si passa attraverso
+  if (prese >= 3 && aperta > 0.9 && Math.hypot(P.x - PORTA.position.x, P.z - PORTA.position.z) < 0.6) { fineLivello(true); return; }
+
+  // ombre
+  if (ora > prossima && OMBRE.length < 3) { nasce(P); prossima = ora + 5500 - Math.min(2500, punti * 60); }
+  let alCentro = null, ac = 0.2;
+  for (const c of OMBRE) {
+    const eta = (ora - c.userData.nata) / 1000;
+    if (c.userData.via) { c.userData.via += dt; c.scale.setScalar(Math.max(0.01, 1 - c.userData.via / 0.35)); c.rotation.y += dt * 14; if (c.userData.via > 0.35) { scene.remove(c); c.userData.morta = true; } continue; }
+    c.scale.setScalar(Math.min(1, eta / 0.6));
+    D.set(P.x - c.position.x, (P.y - 0.15) - c.position.y, P.z - c.position.z); const d = D.length(); D.normalize();
+    c.position.addScaledVector(D, (0.32 + punti * 0.004) * dt); c.position.x += 0.25 * Math.sin(t * 1.7 + c.userData.fase) * dt; c.position.y += 0.15 * Math.sin(t * 2.3 + c.userData.fase) * dt;
+    c.rotation.y = Math.atan2(D.x, D.z); c.userData.corpo.scale.y = 1 + 0.08 * Math.sin(t * 5 + c.userData.fase); c.userData.ombra.position.y = pav - c.position.y;
+    if (d < 0.45 && ora > intocc) { cuori--; intocc = ora + 1500; scrivi(); lampo('#ff2010'); suona(180, 0.4, 'square', 0.15, 80); try { navigator.vibrate && navigator.vibrate([80, 60, 80]); } catch (e) {} c.userData.via = 0.001; if (cuori <= 0) { fineLivello(false); return; } continue; }
+    V.copy(c.position).applyMatrix4(INV); if (V.z < 0 && d < 4.5) { const a = Math.hypot(V.x, V.y) / -V.z; if (a < ac) { ac = a; alCentro = c; } }
+  }
+  OMBRE = OMBRE.filter(c => !c.userData.morta);
+  if (alCentro !== puntata) { puntata = alCentro; tenuta = 0; }
+  if (puntata) { tenuta += dt; if (tenuta >= 0.7) { puntata.userData.via = 0.001; puntata = null; tenuta = 0; punti++; scrivi(); lampo('#7ff6ff'); suona(1200, 0.2, 'sine', 0.15, 2400); } }
+  $('anello').setAttribute('stroke-dasharray', (339 * Math.min(1, tenuta / 0.7)).toFixed(0) + ' 400');
+
+  // freccia e scritta verso la meta
+  V.copy(dest).applyMatrix4(INV); const dm = Math.hypot(dest.x - P.x, dest.z - P.z), inVista = V.z < 0 && Math.abs(V.x / V.z) < 0.35 && Math.abs(V.y / V.z) < 0.6;
+  $('fr').style.display = inVista ? 'none' : 'block'; if (!inVista) $('fr').style.transform = 'rotate(' + (Math.atan2(-V.y, V.x) * 180 / Math.PI).toFixed(0) + 'deg)';
+  $('dove').textContent = (meta ? 'Chiave a ' : 'Porta a ') + dm.toFixed(1).replace('.', ',') + ' m';
+});
+window._m = { camera, get stato() { return { prese, cuori, punti, aperta, finito, ombre: OMBRE.length, come, pronto }; }, get CHIAVI() { return CHIAVI; }, get OMBRE() { return OMBRE; }, get PORTA() { return PORTA; }, faiPasso, nasce: () => nasce(P) };
+</script>
+</body>
+</html>

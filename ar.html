@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Il pupazzo sul tavolo</title>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@4/dist/model-viewer.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #12151c; color: #f2f2f2;
+    font-family: system-ui, "Segoe UI", Roboto, sans-serif; }
+  #cam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; background: radial-gradient(#2a3140, #12151c); }
+  model-viewer { position: fixed; inset: 0; width: 100%; height: 100%; background: transparent; --poster-color: transparent; }
+  #sopra { position: fixed; left: 0; right: 0; top: 0; padding: 10px 12px; display: flex; gap: 8px;
+    background: linear-gradient(#000a, #0000); }
+  #sopra button { flex: 1; padding: 11px 4px; font-size: 1rem; border-radius: 12px;
+    border: 2px solid #ffffff55; background: #0008; color: #fff; }
+  #sopra button.on { border-color: #ffd34d; background: #000c; }
+  #sotto { position: fixed; left: 0; right: 0; bottom: 0; padding: 14px 16px calc(18px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; gap: 8px; align-items: center; background: linear-gradient(#0000, #000b); }
+  .vai { width: 100%; max-width: 420px; padding: 16px 10px; font-size: 1.15rem; font-weight: 700; border: 0;
+    border-radius: 999px; background: #ffd34d; color: #1a1a1a; }
+  #nota { font-size: .92rem; text-align: center; text-shadow: 0 1px 3px #000; min-height: 1.2em; }
+  #lampo { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<model-viewer id="mv" src="ar/gp.glb" alt="Pupazzo 3D" autoplay camera-controls
+  shadow-intensity="1.2" shadow-softness="0.8" exposure="1.1"
+  camera-orbit="15deg 72deg 1.1m" min-camera-orbit="auto auto 0.4m" max-camera-orbit="auto auto 6m"
+  field-of-view="30deg" interaction-prompt="none" interpolation-decay="60"></model-viewer>
+<div id="sopra">
+  <button data-n="gp" class="on">GP</button>
+  <button data-n="alice">Alice</button>
+  <button data-n="fabrizio">Fabrizio</button>
+</div>
+<div id="sotto">
+  <div id="nota">Premi il bottone giallo e dai il permesso alla fotocamera.</div>
+  <button id="b" class="vai">Accendi la fotocamera</button>
+</div>
+<div id="lampo"></div>
+<script>
+  const mv = document.getElementById('mv'), cam = document.getElementById('cam'),
+        b = document.getElementById('b'), nota = document.getElementById('nota');
+  let accesa = false;
+  document.querySelectorAll('#sopra button').forEach(x => x.onclick = () => {
+    document.querySelectorAll('#sopra button').forEach(y => y.classList.toggle('on', y === x));
+    mv.src = 'ar/' + x.dataset.n + '.glb';
+  });
+
+  // --- sensori di movimento: il pupazzo resta al suo posto quando giri il telefono ---
+  const HFOV = 48 * Math.PI / 180;          // campo orizzontale della fotocamera, circa
+  let fx = 0, fy = 1, fz = 0, primo = true, yawRif = 0, spost = 0, sensori = false;
+  let thG = null, rG = 1.1, dita = 0;
+  mv.addEventListener('pointerdown', () => dita++);
+  addEventListener('pointerup', () => dita = Math.max(0, dita - 1));
+  addEventListener('pointercancel', () => dita = 0);
+  mv.addEventListener('camera-change', e => {
+    if (e.detail.source === 'user-interaction') { const o = mv.getCameraOrbit(); thG = o.theta; rG = o.radius; }
+  });
+  function ang(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
+  function orienta(e) {
+    if (e.alpha == null || e.beta == null) return;
+    const A = e.alpha * Math.PI / 180, B = e.beta * Math.PI / 180, G = e.gamma * Math.PI / 180;
+    const cA = Math.cos(A), sA = Math.sin(A), cB = Math.cos(B), sB = Math.sin(B), cG = Math.cos(G), sG = Math.sin(G);
+    // dove guarda la fotocamera dietro, nel mondo (x est, y nord, z alto)
+    const x = -(cG * sA * sB + cA * sG), y = -(sA * sG - cA * cG * sB), z = -(cB * cG);
+    const k = primo ? 1 : 0.25;               // filtro contro il tremolio
+    fx += (x - fx) * k; fy += (y - fy) * k; fz += (z - fz) * k;
+    const n = Math.hypot(fx, fy, fz) || 1;
+    const orizz = Math.hypot(fx, fy);
+    const alz = Math.asin(Math.max(-1, Math.min(1, fz / n)));   // sotto zero = guardo in giu'
+    if (thG == null) { let o; try { o = mv.getCameraOrbit(); } catch (err) { return; } thG = o.theta; rG = o.radius; }
+    if (orizz / n > 0.2) {                    // se guardo dritto in giu' la direzione non ha senso
+      const yaw = Math.atan2(-fx, fy);
+      if (primo) { yawRif = yaw; primo = false; }
+      let d = ang(yaw - yawRif);
+      const lim = 0.32 * HFOV;
+      if (Math.abs(d) > lim) {                // oltre il bordo: gli giro intorno
+        const ecc = d - Math.sign(d) * lim;
+        thG += ecc; yawRif = ang(yawRif + ecc); d = Math.sign(d) * lim;
+      }
+      spost = d / HFOV * innerWidth;
+      mv.style.transform = 'translateX(' + spost.toFixed(1) + 'px)';
+    }
+    const phi = Math.max(0.2, Math.min(1.62, Math.PI / 2 + alz));
+    if (!dita) mv.cameraOrbit = thG + 'rad ' + phi + 'rad ' + rG + 'm';
+    if (!sensori) { sensori = true; nota.textContent = 'Muovi il telefono: lui resta lì. Due dita: lo sposti e lo ingrandisci.'; }
+  }
+  async function accendiSensori() {
+    try {
+      if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) {
+        if (await DeviceOrientationEvent.requestPermission() !== 'granted') return;
+      }
+      addEventListener('deviceorientation', orienta);
+    } catch (e) {}
+  }
+  async function accendi() {
+    accendiSensori();
+    try {
+      let s;
+      try { s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 } }, audio: false }); }
+      catch (e) { s = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); }
+      cam.srcObject = s; await cam.play();
+      accesa = true; b.textContent = 'Scatta la foto';
+      nota.textContent = 'Un dito: lo giri. Due dita: lo sposti e lo ingrandisci.';
+    } catch (e) {
+      nota.textContent = 'La fotocamera non si è accesa: controlla di aver dato il permesso, poi riprova.';
+    }
+  }
+  async function scatta() {
+    const w = innerWidth, h = innerHeight, k = Math.min(3, Math.max(2, devicePixelRatio || 2));
+    const c = document.createElement('canvas'); c.width = w * k; c.height = h * k;
+    const g = c.getContext('2d');
+    const vw = cam.videoWidth, vh = cam.videoHeight, s = Math.max(c.width / vw, c.height / vh);
+    g.drawImage(cam, (c.width - vw * s) / 2, (c.height - vh * s) / 2, vw * s, vh * s);
+    const im = new Image(); im.src = mv.toDataURL('image/png'); await im.decode();
+    g.drawImage(im, spost * k, 0, c.width, c.height);
+    const l = document.getElementById('lampo'); l.style.opacity = .9; setTimeout(() => l.style.opacity = 0, 120);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .92));
+    const f = new File([blob], 'pupazzo_sul_tavolo.jpg', { type: 'image/jpeg' });
+    if (navigator.canShare && navigator.canShare({ files: [f] })) {
+      try { await navigator.share({ files: [f] }); nota.textContent = 'Fatto. Puoi scattarne un\'altra.'; return; } catch (e) {}
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = f.name; a.click();
+    nota.textContent = 'Foto salvata fra gli scaricati.';
+  }
+  b.onclick = () => accesa ? scatta() : accendi();
+</script>
+<script src="chrome.js"></script>
+</body>
+</html>

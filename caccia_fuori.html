@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Caccia al tesoro</title>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@4/dist/model-viewer.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #12151c; color: #f2f2f2;
+    font-family: system-ui, "Segoe UI", Roboto, sans-serif; touch-action: none; user-select: none; }
+  #cam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; background: radial-gradient(#2a3140, #12151c); }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #alto { position: fixed; left: 0; right: 0; top: 0; padding: 10px 14px 18px; background: linear-gradient(#000b, #0000);
+    font-size: 1rem; text-shadow: 0 1px 3px #000; pointer-events: none; }
+  #parole { font-size: 1.25rem; font-weight: 700; color: #ffd34d; min-height: 1.4em; }
+  #pup { position: fixed; left: 0; bottom: 0; width: 150px; height: 210px; background: transparent; pointer-events: none;
+    transition: transform .35s; transform: translateY(110%); }
+  #pup.su { transform: none; }
+  #pup::part(default-progress-bar) { display: none; }
+  #fum { position: fixed; left: 138px; right: 12px; bottom: 86px; padding: 12px 14px; border-radius: 16px 16px 16px 4px;
+    background: #fffffff2; color: #1a1a1a; font-size: 1.05rem; line-height: 1.3; box-shadow: 0 6px 20px #0008;
+    transition: opacity .3s; opacity: 0; pointer-events: none; }
+  #fum.su { opacity: 1; }
+  #aiuto { position: fixed; right: 12px; bottom: 16px; padding: 12px 18px; border: 0; border-radius: 999px;
+    background: #ffd34d; color: #1a1a1a; font-size: 1rem; font-weight: 700; display: none; }
+  #menu { position: fixed; inset: 0; background: #12151cf5; display: flex; flex-direction: column; justify-content: center;
+    padding: 22px; gap: 12px; touch-action: auto; }
+  #menu h1 { margin: 0; font-size: 1.7rem; text-wrap: balance; }
+  #menu p { margin: 0 0 6px; color: #b9c0cc; line-height: 1.4; }
+  .vai { padding: 16px 12px; font-size: 1.12rem; font-weight: 700; border: 0; border-radius: 16px; background: #ffd34d; color: #1a1a1a; text-align: left; }
+  .vai small { display: block; font-weight: 400; font-size: .9rem; margin-top: 2px; }
+  .due { background: #2a3140; color: #f2f2f2; }
+  #err { color: #ff8a8a; min-height: 1.2em; }
+  #nomi { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  #nomi button { padding: 13px 4px; font-size: 1rem; border-radius: 12px; border: 0; color: #111; font-weight: 700; }
+  #nuova { position: fixed; left: 50%; top: 62%; transform: translateX(-50%); padding: 14px 24px; border: 0; border-radius: 999px;
+    background: #3ecf6b; color: #10210f; font-size: 1.05rem; font-weight: 700; display: none; }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="c"></canvas>
+<div id="alto"><div id="stato"></div><div id="parole"></div></div>
+<model-viewer id="pup" src="ar/gp.glb" autoplay camera-orbit="20deg 78deg auto" interaction-prompt="none" shadow-intensity="0"></model-viewer>
+<div id="fum"></div>
+<button id="aiuto">Dove vado?</button>
+<button id="nuova">Nuova partita</button>
+<div id="menu">
+  <h1>Caccia al tesoro</h1>
+  <p>Cinque luci nascoste intorno a te. Si vedono solo attraverso il telefono. Ogni luce è una parola: insieme fanno una domanda.</p>
+  <button class="vai" id="casa">In casa<small>Resti fermo e giri su te stesso. Quando trovi una luce, tienila dentro il cerchio al centro per un secondo.</small></button>
+  <button class="vai due" id="fuori">All'aperto<small>Cammini: le luci sono a 25-60 metri. Serve il permesso della posizione.</small></button>
+  <button class="vai due" id="insieme">Insieme<small>Ognuno a casa sua, le stesse sfere per tutti: la prende chi arriva primo. Dieci sfere.</small></button>
+  <div id="chi" style="display:none">
+    <p>Chi sei?</p>
+    <div id="nomi"></div>
+  </div>
+  <div id="err"></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const cam = $('cam'), cv = $('c'), g = cv.getContext('2d'), pup = $('pup'), fum = $('fum');
+const PAROLE = ['Chi', 'sta', 'sognando', 'questo', 'gioco?'];
+const PUPAZZI = ['gp', 'alice', 'fabrizio'];
+const RAD = Math.PI / 180, VFOV = 62 * RAD;
+let W = 0, H = 0, K = 1;
+function misura() { K = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * K; cv.height = H * K; g.setTransform(K, 0, 0, K, 0, 0); }
+addEventListener('resize', misura); misura();
+
+// ---------- orientamento del telefono ----------
+// assi del telefono nel mondo (x est, y nord, z alto): dx = destra, su = alto dello schermo, av = dove guarda la fotocamera
+let M = null, assoluta = false, letture = 0, sim = false, simH = 0, simP = 0;
+function orienta(e) {
+  if (e.alpha == null || e.beta == null) return;
+  if (assoluta && !e.absolute) return;
+  if (e.absolute) assoluta = true;
+  letture++;
+  const A = e.alpha * RAD, B = e.beta * RAD, G = e.gamma * RAD;
+  const cA = Math.cos(A), sA = Math.sin(A), cB = Math.cos(B), sB = Math.sin(B), cG = Math.cos(G), sG = Math.sin(G);
+  const n = [cA * cG - sA * sB * sG, cG * sA + cA * sB * sG, -cB * sG,      // destra
+             -cB * sA, cA * cB, sB,                                          // su
+             -(cG * sA * sB + cA * sG), -(sA * sG - cA * cG * sB), -(cB * cG)]; // avanti
+  if (!M) M = n; else for (let i = 0; i < 9; i++) M[i] += (n[i] - M[i]) * 0.3;
+}
+function daSim() {
+  const ch = Math.cos(simH), sh = Math.sin(simH), cp = Math.cos(simP), sp = Math.sin(simP);
+  M = [ch, -sh, 0, -sh * sp, -ch * sp, cp, sh * cp, ch * cp, sp];
+}
+const direzione = () => Math.atan2(M[6], M[7]);            // bussola: 0 = nord, in senso orario
+const alzo = () => Math.asin(Math.max(-1, Math.min(1, M[8])));
+const giro = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+// da direzione nel mondo (bussola b, alzo e) a punto sullo schermo
+function proietta(b, e) {
+  const d = [Math.sin(b) * Math.cos(e), Math.cos(b) * Math.cos(e), Math.sin(e)];
+  const x = d[0] * M[0] + d[1] * M[1] + d[2] * M[2], y = d[0] * M[3] + d[1] * M[4] + d[2] * M[5], z = d[0] * M[6] + d[1] * M[7] + d[2] * M[8];
+  const f = (H / 2) / Math.tan(VFOV / 2);
+  return { x: W / 2 + x / Math.max(z, 1e-3) * f, y: H / 2 - y / Math.max(z, 1e-3) * f, davanti: z > 0.05,
+           ang: Math.acos(Math.max(-1, Math.min(1, z))), vx: x, vy: -y };
+}
+
+// ---------- stato del gioco ----------
+let mira = 0, tPrima = 0;
+let modo = null, tesori = [], qui = 0, trovate = [], finito = false, t0 = 0, scintille = [];
+let pos = null, prec = 999, partenza = null;
+function metri(a, b) { const dx = (b.lon - a.lon) * Math.cos(a.lat * RAD) * 111320, dy = (b.lat - a.lat) * 110540; return { d: Math.hypot(dx, dy), b: Math.atan2(dx, dy) }; }
+function sposta(a, b, d) { return { lat: a.lat + Math.cos(b) * d / 110540, lon: a.lon + Math.sin(b) * d / (111320 * Math.cos(a.lat * RAD)) }; }
+function creaCasa() {
+  let b = direzione(); tesori = [];
+  const alzi = [-12, 18, -28, 30, 2].sort(() => Math.random() - .5);
+  for (let i = 0; i < 5; i++) { b = giro(b + (70 + Math.random() * 110) * RAD * (Math.random() < .5 ? -1 : 1)); tesori.push({ b, e: alzi[i] * RAD }); }
+}
+function creaFuori() {
+  let p = partenza, b = Math.random() * 2 * Math.PI; tesori = [];
+  for (let i = 0; i < 5; i++) {
+    b += (Math.random() - .5) * 2.4;
+    let q = sposta(p, b, 25 + Math.random() * 20);
+    if (metri(partenza, q).d > 60) { b = metri(p, partenza).b + (Math.random() - .5); q = sposta(p, b, 25 + Math.random() * 15); }
+    tesori.push(q); p = q;
+  }
+}
+// dove sta adesso il tesoro corrente: direzione, alzo, distanza, se si puo' prendere
+function bersaglio() {
+  const t = tesori[qui];
+  if (modo !== 'fuori') return { b: t.b, e: t.e, d: null, preso: true };
+  const m = metri(pos, t), vicino = m.d < Math.max(12, Math.min(prec, 25));
+  return { b: m.b, e: vicino ? -14 * RAD : -Math.atan2(1.4, Math.max(m.d, 3)) * 0.6, d: m.d, preso: vicino };
+}
+function dove() {
+  if (finito) return modo === 'insieme' ? 'Partita finita. Premi Nuova partita per ricominciare.' : 'Hai trovato tutte le parole. Adesso tocca a te rispondere.';
+  if (modo === 'fuori' && !tesori.length) return 'Aspetto il segnale della posizione. Resta all\'aperto qualche secondo.';
+  const t = bersaglio(), df = giro(t.b - direzione()) / RAD, a = Math.abs(df);
+  let s = a < 25 ? 'davanti a te' : a < 115 ? (df > 0 ? 'alla tua destra' : 'alla tua sinistra') : 'dietro di te';
+  if (modo !== 'fuori') { const e = t.e / RAD; s += e > 15 ? ', in alto' : e < -15 ? ', in basso' : ''; return 'La luce è ' + s + '. Girati e tienila dentro il cerchio.'; }
+  if (t.preso) return 'Ci sei! La luce è ' + s + ', vicino a terra. Tienila dentro il cerchio.';
+  return 'La luce è ' + s + ', a ' + Math.round(t.d) + ' metri. Segui la freccia.';
+}
+let tFum = 0;
+function parla(testo, chi) {
+  if (chi) pup.src = 'ar/' + chi + '.glb';
+  fum.textContent = testo; fum.classList.add('su'); pup.classList.add('su');
+  clearTimeout(tFum); tFum = setTimeout(() => { fum.classList.remove('su'); pup.classList.remove('su'); }, 7000);
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(testo); u.lang = 'it-IT'; u.rate = 1.02; speechSynthesis.speak(u); } catch (e) {}
+}
+let ac = null;
+function suono(f1, f2, dur) {
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); const o = ac.createOscillator(), v = ac.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(f1, ac.currentTime); o.frequency.exponentialRampToValueAtTime(f2, ac.currentTime + dur);
+    v.gain.setValueAtTime(.25, ac.currentTime); v.gain.exponentialRampToValueAtTime(.001, ac.currentTime + dur);
+    o.connect(v).connect(ac.destination); o.start(); o.stop(ac.currentTime + dur); } catch (e) {}
+}
+function scrivi() {
+  if (modo === 'insieme' || (!modo && io >= 0)) {
+    const n = Object.keys(altri).length;
+    $('stato').textContent = (finito ? 'Partita finita' : 'Sfera ' + (qui + 1) + ' di ' + TOT) + ' · ' + (n ? 'con te: ' + Object.values(altri).map(a => NOMI[a.c]).join(', ') : 'per ora ci sei solo tu');
+    $('parole').textContent = classifica().map(c => c[0] + ' ' + c[1]).join(' · ');
+    return;
+  }
+  $('parole').textContent = PAROLE.map((p, i) => trovate[i] ? p : '·····').join(' ');
+  let s = 'Parole trovate: ' + trovate.filter(Boolean).length + ' su 5';
+  if (modo === 'fuori' && pos) s += ' · precisione ' + Math.round(prec) + ' m';
+  $('stato').textContent = s;
+}
+function prendi(x, y) {
+  if (modo === 'insieme') { reclama(); return; }
+  for (let i = 0; i < 36; i++) { const a = Math.random() * 6.28, v = 2 + Math.random() * 7; scintille.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 2, t: 1 }); }
+  trovate[qui] = true; suono(520, 1560, .5); try { navigator.vibrate([40, 40, 120]); } catch (e) {}
+  const parola = PAROLE[qui]; qui++; scrivi();
+  if (qui >= 5) { finito = true; setTimeout(() => { suono(390, 1170, 1.2); parla('Le hai trovate tutte. La domanda è: chi sta sognando questo gioco?', 'fabrizio'); }, 900); return; }
+  setTimeout(() => parla('Parola trovata: «' + parola + '». ' + dove(), PUPAZZI[qui % 3]), 500);
+}
+cv.addEventListener('pointerdown', e => {
+  if (sim) { cv.setPointerCapture(e.pointerId); cv._d = { x: e.clientX, y: e.clientY, h: simH, p: simP, m: false }; }
+  tocco(e.clientX, e.clientY);
+});
+cv.addEventListener('pointermove', e => { const d = cv._d; if (!d) return; simH = d.h - (e.clientX - d.x) * .005; simP = Math.max(-1.4, Math.min(1.4, d.p + (e.clientY - d.y) * .005)); });
+cv.addEventListener('pointerup', () => cv._d = null);
+function tocco(x, y) {
+  if (!modo || finito || !M || !tesori.length) return;
+  const t = bersaglio(), p = proietta(t.b, t.e);
+  if (!p.davanti) return;
+  if (Math.hypot(p.x - x, p.y - y) < 150) { if (t.preso) prendi(p.x, p.y); else parla('È ancora lontana: ' + Math.round(t.d) + ' metri. Avvicinati.'); }
+}
+document.addEventListener('touchstart', e => { if (e.target === cv || e.target === document.body) { const c = e.touches[0]; tocco(c.clientX, c.clientY); } }, { passive: true });
+$('aiuto').onclick = () => parla(dove(), PUPAZZI[qui % 3]);
+
+// ---------- disegno ----------
+function luce(x, y, r, tt) {
+  const p = 1 + .12 * Math.sin(tt * 4);
+  let gr = g.createRadialGradient(x, y, 0, x, y, r * 2.6 * p);
+  gr.addColorStop(0, '#fff8c8ee'); gr.addColorStop(.18, '#ffd34dcc'); gr.addColorStop(.5, '#ff9a2e44'); gr.addColorStop(1, '#ff9a2e00');
+  g.fillStyle = gr; g.beginPath(); g.arc(x, y, r * 2.6 * p, 0, 6.3); g.fill();
+  g.strokeStyle = '#fff6'; g.lineWidth = 2;
+  for (let i = 0; i < 3; i++) { const a = tt * (1 + i * .4) + i * 2.1; g.beginPath(); g.ellipse(x, y, r * 1.5, r * .5, a, 0, 6.3); g.stroke(); }
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r * .32, 0, 6.3); g.fill();
+}
+function freccia(vx, vy, testo, tt) {
+  const n = Math.hypot(vx, vy) || 1, ux = vx / n, uy = vy / n, R = Math.min(W, H) * .30 + 8 * Math.sin(tt * 5);
+  const x = W / 2 + ux * R, y = H / 2 + uy * R;
+  g.save(); g.translate(x, y); g.rotate(Math.atan2(uy, ux));
+  g.shadowColor = '#000'; g.shadowBlur = 10; g.fillStyle = '#ffd34d';
+  g.beginPath(); g.moveTo(34, 0); g.lineTo(-14, -26); g.lineTo(-4, 0); g.lineTo(-14, 26); g.closePath(); g.fill(); g.restore();
+  if (testo) { g.font = '700 22px system-ui'; g.textAlign = 'center'; g.lineWidth = 5; g.strokeStyle = '#000b'; g.strokeText(testo, W / 2, H / 2 + 8); g.fillStyle = '#fff'; g.fillText(testo, W / 2, H / 2 + 8); }
+}
+function quadro(ms) {
+  requestAnimationFrame(quadro);
+  const tt = ms / 1000, dt = Math.min(.1, tt - tPrima); tPrima = tt; g.clearRect(0, 0, W, H);
+  if (sim) daSim();
+  if (!modo || !M) return;
+  if (!finito && tesori.length) {
+    const t = bersaglio(), p = proietta(t.b, t.e);
+    const dentro = p.davanti && p.x > 30 && p.x < W - 30 && p.y > 70 && p.y < H - 90;
+    if (p.davanti) { const r = t.d == null || t.preso ? 46 : Math.max(10, Math.min(34, 900 / t.d)); luce(p.x, p.y, r, tt); }
+    // mirino al centro
+    const RM = Math.min(W, H) * .2, dc = Math.hypot(p.x - W / 2, p.y - H / 2), sotto = p.davanti && t.preso && dc < RM;
+    g.strokeStyle = sotto ? '#ffd34d' : '#ffffff88'; g.lineWidth = 3; g.setLineDash([10, 10]);
+    g.beginPath(); g.arc(W / 2, H / 2, RM, 0, 6.3); g.stroke(); g.setLineDash([]);
+    mira = sotto ? mira + dt : Math.max(0, mira - dt * 2);
+    if (mira > 0) { g.strokeStyle = '#ffd34d'; g.lineWidth = 9; g.lineCap = 'round';
+      g.beginPath(); g.arc(W / 2, H / 2, RM + 10, -Math.PI / 2, -Math.PI / 2 + 6.283 * Math.min(1, mira / 1.1)); g.stroke(); }
+    if (mira >= 1.1) { mira = 0; prendi(p.x, p.y); return; }
+    if (!dentro) freccia(p.vx, p.vy, t.d != null ? Math.round(t.d) + ' m' : '', tt);
+    else if (t.d != null && !t.preso) { g.font = '700 20px system-ui'; g.textAlign = 'center'; g.lineWidth = 5; g.strokeStyle = '#000b';
+      g.strokeText(Math.round(t.d) + ' m', p.x, p.y + 60); g.fillStyle = '#fff'; g.fillText(Math.round(t.d) + ' m', p.x, p.y + 60); }
+  } else if (modo === 'fuori' && !finito) {
+    g.font = '700 20px system-ui'; g.textAlign = 'center'; g.fillStyle = '#fff'; g.fillText('Cerco la posizione…', W / 2, H / 2);
+  }
+  if (modo === 'insieme') disegnaAltri();
+  if (finito && modo === 'insieme') { g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = '#000c';
+    const c = classifica(); g.font = '700 30px system-ui'; g.fillStyle = '#ffd34d';
+    const tit = c.length ? 'Ha vinto ' + c[0][0] + '!' : 'Partita finita'; g.strokeText(tit, W / 2, H * .3); g.fillText(tit, W / 2, H * .3);
+    g.font = '700 22px system-ui'; g.fillStyle = '#fff'; c.forEach((r, i) => { const s = r[0] + '  ' + r[1]; g.strokeText(s, W / 2, H * .3 + 46 + i * 32); g.fillText(s, W / 2, H * .3 + 46 + i * 32); });
+  } else
+  if (finito) { g.font = '700 30px system-ui'; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = '#000c'; g.fillStyle = '#ffd34d';
+    const riga = ['Chi sta sognando', 'questo gioco?']; riga.forEach((r, i) => { g.strokeText(r, W / 2, H * .4 + i * 40); g.fillText(r, W / 2, H * .4 + i * 40); }); }
+  scintille = scintille.filter(s => s.t > 0);
+  for (const s of scintille) { s.x += s.vx; s.y += s.vy; s.vy += .25; s.t -= .02; g.fillStyle = 'rgba(255,225,120,' + s.t + ')'; g.beginPath(); g.arc(s.x, s.y, 4 * s.t + 1, 0, 6.3); g.fill(); }
+}
+requestAnimationFrame(quadro);
+
+
+// ---------- insieme: stesse sfere per tutti ----------
+const NOMI = ['Fabrizio', 'Michela', 'Jay', 'Pia', 'Lucia', 'Lello', 'Giò', 'Alice', 'GP', 'Stefania', 'Nicolas', 'Rita', 'Chiara', 'Tonino', 'Lucy'];
+const TINTE = ['#ffd34d', '#ff7eb6', '#7ee0ff', '#ff8a5c', '#b6f36a', '#c9a2ff', '#5cf2c8', '#ffb3de', '#8fb4ff', '#ff6b6b', '#ffe08a', '#9df0a0', '#f5a3ff', '#a8e6ff', '#ffc38a'];
+const TOT = 10, GIORNO = new URLSearchParams(location.search).get('stanza') || new Date().toISOString().slice(0, 10);
+let io = -1, ID = Math.random().toString(36).slice(2, 10), RETE = null, BASE = '', giroN = 0, punti = {}, ultimo = '', altri = {}, attesa = 0, statoVisto = false;
+function casuale(seme) { let h = 2166136261; for (const c of seme) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+  return () => { h |= 0; h = h + 0x6D2B79F5 | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function creaSfere() {
+  const r = casuale('caccia ' + GIORNO + ' giro ' + giroN); let b = r() * 2 * Math.PI; tesori = [];
+  for (let i = 0; i < TOT; i++) { b = giro(b + (70 + r() * 110) * RAD * (r() < .5 ? -1 : 1)); tesori.push({ b, e: (-25 + r() * 60) * RAD }); }
+}
+function classifica() { return Object.entries(punti).sort((a, b) => b[1] - a[1]); }
+function applica(st, mio) {
+  statoVisto = true;
+  const nuovo = st.g > giroN || (st.g === giroN && st.n > qui);
+  if (!nuovo) {   // arrivato secondo sulla stessa sfera: chi aveva vinto ripete lo stato giusto
+    if (st.g === giroN && st.n === qui && st.chi !== ultimo && ultimo === NOMI[io] && !mio) manda();
+    return;
+  }
+  if (st.g !== giroN) { giroN = st.g; creaSfere(); }
+  const salto = st.n - qui; qui = st.n; punti = st.p || {}; ultimo = st.chi || ''; finito = qui >= TOT; attesa = 0; mira = 0;
+  $('nuova').style.display = finito ? 'block' : 'none'; scrivi();
+  if (!modo) return;
+  if (finito) { const c = classifica(); suono(390, 1170, 1.2); parla('Partita finita. ' + (c.length ? 'Ha vinto ' + c[0][0] + ' con ' + c[0][1] + (c[0][1] === 1 ? ' sfera.' : ' sfere.') : ''), 'fabrizio'); return; }
+  if (st.n === 0) { parla('Nuova partita! ' + dove(), PUPAZZI[0]); return; }
+  if (salto === 1 && ultimo === NOMI[io]) {
+    for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28, v = 2 + Math.random() * 8; scintille.push({ x: W / 2, y: H / 2, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 2, t: 1 }); }
+    suono(520, 1560, .5); try { navigator.vibrate([40, 40, 120]); } catch (e) {}
+    parla('Presa! ' + dove(), PUPAZZI[qui % 3]);
+  } else if (salto === 1) { suono(300, 180, .4); try { navigator.vibrate(200); } catch (e) {} parla(ultimo + ' ha preso la sfera. ' + dove(), PUPAZZI[qui % 3]); }
+  else parla(dove(), PUPAZZI[qui % 3]);
+}
+function manda() { if (RETE) RETE.publish(BASE + 'stato', JSON.stringify({ g: giroN, n: qui, chi: ultimo, p: punti }), { retain: true }); }
+function reclama() {
+  if (!RETE || performance.now() < attesa) return;
+  attesa = performance.now() + 1500;
+  const p = Object.assign({}, punti); p[NOMI[io]] = (p[NOMI[io]] || 0) + 1;
+  RETE.publish(BASE + 'stato', JSON.stringify({ g: giroN, n: qui + 1, chi: NOMI[io], p }), { retain: true });
+}
+function collega() {
+  return new Promise((ok, no) => {
+    const via = () => {
+      BASE = 'ladomandanascosta/caccia/v1/' + GIORNO + '/';
+      RETE = mqtt.connect('wss://broker.emqx.io:8084/mqtt', { clientId: 'cac_' + ID, clean: true, reconnectPeriod: 4000,
+        will: { topic: BASE + 'p/' + ID, payload: JSON.stringify({ via: 1 }), qos: 0 } });
+      RETE.on('connect', () => { RETE.subscribe([BASE + 'stato', BASE + 'p/+']); setTimeout(ok, 1500); });
+      RETE.on('error', () => no());
+      RETE.on('message', (t, m) => {
+        let d; try { d = JSON.parse(m.toString()); } catch (e) { return; }
+        if (t === BASE + 'stato') return applica(d, false);
+        const id = t.slice((BASE + 'p/').length); if (id === ID) return;
+        if (d.via) { if (altri[id] && modo) parla(NOMI[altri[id].c] + ' è uscito dal gioco.'); delete altri[id]; scrivi(); return; }
+        const primo = !altri[id];
+        if (primo && modo) parla(NOMI[d.c] + ' è entrato nel gioco.');
+        altri[id] = { c: d.c, b: d.b, e: d.e, m: d.m, t: performance.now() }; if (primo) scrivi();
+      });
+      setInterval(() => {
+        if (modo !== 'insieme' || !M || !RETE.connected) return;
+        RETE.publish(BASE + 'p/' + ID, JSON.stringify({ c: io, b: +direzione().toFixed(3), e: +alzo().toFixed(3), m: +Math.min(1, mira / 1.1).toFixed(2) }));
+        const ora = performance.now(); for (const k in altri) if (ora - altri[k].t > 8000) { delete altri[k]; scrivi(); }
+      }, 200);
+      addEventListener('pagehide', () => { try { RETE.publish(BASE + 'p/' + ID, JSON.stringify({ via: 1 })); } catch (e) {} });
+    };
+    if (window.mqtt) return via();
+    const sc = document.createElement('script'); sc.src = 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'; sc.onload = via; sc.onerror = no; document.head.appendChild(sc);
+  });
+}
+function disegnaAltri() {
+  for (const k in altri) { const a = altri[k], p = proietta(a.b, a.e); if (!p.davanti) continue;
+    g.fillStyle = TINTE[a.c]; g.strokeStyle = '#000a'; g.lineWidth = 3;
+    g.beginPath(); g.arc(p.x, p.y, 11, 0, 6.3); g.fill(); g.stroke();
+    if (a.m > 0) { g.strokeStyle = TINTE[a.c]; g.lineWidth = 5; g.beginPath(); g.arc(p.x, p.y, 20, -Math.PI / 2, -Math.PI / 2 + 6.283 * a.m); g.stroke(); }
+    g.font = '700 16px system-ui'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#000b'; g.strokeText(NOMI[a.c], p.x, p.y - 20); g.fillStyle = '#fff'; g.fillText(NOMI[a.c], p.x, p.y - 20); }
+}
+$('nuova').onclick = () => { if (!RETE) return; RETE.publish(BASE + 'stato', JSON.stringify({ g: giroN + 1, n: 0, chi: '', p: {} }), { retain: true }); };
+$('insieme').onclick = () => {
+  $('chi').style.display = 'block'; $('nomi').innerHTML = '';
+  NOMI.forEach((n, i) => { const b = document.createElement('button'); b.textContent = n; b.style.background = TINTE[i]; b.onclick = () => { io = i; parti('insieme'); }; $('nomi').appendChild(b); });
+  $('chi').scrollIntoView({ behavior: 'smooth' });
+};
+
+// ---------- avvio ----------
+function nuovaPos(p) {
+  pos = { lat: p.coords.latitude, lon: p.coords.longitude }; prec = p.coords.accuracy;
+  if (modo === 'fuori' && M && !tesori.length && prec <= 30) { partenza = pos; creaFuori(); parla('Segnale trovato. ' + dove(), PUPAZZI[0]); }
+  scrivi();
+}
+async function parti(m) {
+  $('err').textContent = '';
+  try { if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (e) {}
+  addEventListener('deviceorientationabsolute', orienta); addEventListener('deviceorientation', orienta);
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {}
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    cam.srcObject = s; cam.play();
+  } catch (e) { $('err').textContent = 'La fotocamera non si è accesa: gioco lo stesso su fondo scuro.'; }
+  if (m === 'fuori') {
+    if (!navigator.geolocation) { $('err').textContent = 'Questo browser non dà la posizione.'; return; }
+    const ok = await new Promise(r => navigator.geolocation.getCurrentPosition(p => { nuovaPos(p); r(true); }, () => r(false), { enableHighAccuracy: true, timeout: 20000 }));
+    if (!ok) { $('err').textContent = 'Posizione negata o non trovata. Tocca il simbolo a sinistra dell\'indirizzo, poi Autorizzazioni, e consenti la Posizione. Intanto puoi giocare in casa.'; return; }
+    navigator.geolocation.watchPosition(nuovaPos, () => {}, { enableHighAccuracy: true, maximumAge: 1000 });
+  }
+  await new Promise(r => setTimeout(r, 700));
+  if (!letture) { sim = true; daSim(); }       // senza sensori (computer): si gira trascinando
+  if (m === 'insieme') {
+    $('err').textContent = 'Mi collego…';
+    try { await collega(); } catch (e) { $('err').textContent = 'Non riesco a collegarmi. Controlla internet e riprova.'; return; }
+    if (!statoVisto) { giroN = 0; qui = 0; punti = {}; finito = false; }
+    creaSfere(); modo = m; scintille = []; finito = qui >= TOT; $('nuova').style.display = finito ? 'block' : 'none';
+  } else {
+  modo = m; qui = 0; trovate = []; finito = false; tesori = []; scintille = [];
+  if (m === 'casa') creaCasa(); else if (pos && prec <= 30) { partenza = pos; creaFuori(); }
+  }
+  $('menu').style.display = 'none'; $('aiuto').style.display = 'block'; scrivi();
+  parla(sim ? 'Qui non sento i sensori: trascina col dito per guardarti intorno. ' + dove() : dove(), PUPAZZI[0]);
+}
+$('casa').onclick = () => parti('casa');
+$('fuori').onclick = () => parti('fuori');
+</script>
+<script src="chrome.js"></script>
+</body>
+</html>

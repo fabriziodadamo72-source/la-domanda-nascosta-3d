@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>La domanda nascosta 3D</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0618; color: #f1ecff; overflow: hidden;
+    font-family: "Segoe UI", system-ui, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; }
+  canvas#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .velo { position: fixed; inset: 0; background: radial-gradient(ellipse at 50% 30%, #2a1158 0%, #0b0618 70%);
+    display: flex; flex-direction: column; align-items: center; overflow-y: auto; padding: 18px 12px 30px; box-sizing: border-box; z-index: 20; }
+  h1 { margin: 6px 0 2px; font-size: 30px; letter-spacing: 1px; text-align: center;
+    background: linear-gradient(90deg, #6ff, #f6f, #fd6); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sotto { opacity: .8; margin-bottom: 14px; text-align: center; }
+  #griglia { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; width: 100%; max-width: 760px; }
+  .pg { background: #1a1038; border: 2px solid #3b2a78; border-radius: 12px; padding: 6px; text-align: center; cursor: pointer; }
+  .pg.on { border-color: #6ff; box-shadow: 0 0 18px #3cf8; }
+  .pg img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
+  .pg b { display: block; margin-top: 4px; font-size: 14px; } .pg i { font-size: 11px; opacity: .75; }
+  #scheda { max-width: 720px; margin-top: 14px; text-align: center; min-height: 64px; font-size: 15px; line-height: 1.4; }
+  button.grande { margin-top: 12px; font-size: 20px; padding: 12px 34px; border-radius: 30px; border: 0; cursor: pointer; color: #120a2a;
+    background: linear-gradient(90deg, #6ff, #f6f); font-weight: 700; }
+  button.grande:disabled { opacity: .4; }
+  .aiuto { max-width: 720px; margin-top: 14px; font-size: 13px; opacity: .8; text-align: center; line-height: 1.5; }
+  #hud { position: fixed; left: 10px; top: 8px; z-index: 5; font-size: 15px; text-shadow: 0 0 6px #000; pointer-events: none; }
+  #hud .cuori { font-size: 20px; letter-spacing: 2px; color: #ff5f8f; }
+  #parole { color: #fd6; font-weight: 700; }
+  #msg { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 5; max-width: 86%; text-align: center;
+    background: #120a2acc; border: 1px solid #6ff8; border-radius: 12px; padding: 8px 14px; font-size: 16px; opacity: 0; transition: opacity .4s; pointer-events: none; }
+  #mappa { position: fixed; right: 8px; top: 8px; z-index: 5; border-radius: 10px; background: #0b0618b0; border: 1px solid #6ff5; }
+  #spara { position: fixed; right: 22px; bottom: 34px; width: 92px; height: 92px; border-radius: 50%; z-index: 6; font-size: 38px;
+    border: 2px solid #fff8; background: radial-gradient(circle, #f6fb, #63f8); color: #fff; }
+  #leva { position: fixed; left: 26px; bottom: 34px; width: 130px; height: 130px; border-radius: 50%; z-index: 4;
+    border: 2px solid #6ff5; background: #6ff1; pointer-events: none; display: none; }
+  #leva div { position: absolute; left: 40px; top: 40px; width: 50px; height: 50px; border-radius: 50%; background: #6ffa; }
+  #enigma { position: fixed; inset: 0; z-index: 15; background: #0b0618e0; display: none; align-items: center; justify-content: center; padding: 16px; }
+  #enigma .box { max-width: 560px; width: 100%; background: #1a1038; border: 2px solid #f6f; border-radius: 16px; padding: 18px; text-align: center;
+    box-shadow: 0 0 40px #f6f6; }
+  #enigma h2 { margin: 0 0 14px; font-size: 21px; }
+  #enigma button { display: block; width: 100%; margin: 9px 0; padding: 12px; font-size: 17px; border-radius: 10px; cursor: pointer;
+    background: #2a1a5e; color: #fff; border: 1px solid #6ff8; }
+  #enigma button.esci { background: none; border: 0; opacity: .7; font-size: 14px; }
+  #carico { position: fixed; inset: 0; z-index: 25; background: #0b0618; display: none; align-items: center; justify-content: center; font-size: 20px; text-align: center; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="hud" style="display:none">
+  <div class="cuori" id="cuori"></div>
+  <div>Parole <span id="parole">0/5</span> · Consapevolezza <span id="cons">0%</span></div>
+  <div id="frase" style="color:#fd6;font-size:17px;margin-top:2px"></div>
+</div>
+<canvas id="mappa" width="170" height="134" style="display:none"></canvas>
+<div id="msg"></div>
+<div id="leva"><div></div></div>
+<button id="spara" style="display:none">✦</button>
+<div id="enigma"><div class="box"><h2 id="eq"></h2><div id="er"></div><button class="esci" id="eesci">Esci senza rispondere</button></div></div>
+<div id="carico"><div id="caricot">Carico…</div></div>
+
+<div class="velo" id="menu">
+  <h1>La domanda nascosta 3D</h1>
+  <div class="sotto">Scegli chi sei. Ognuno ha un passo, un cuore e una domanda diversi.</div>
+  <div id="griglia"></div>
+  <div id="scheda"></div>
+  <button class="grande" id="via" disabled>Entra nel labirinto</button>
+  <div class="aiuto">
+    <b>Computer:</b> frecce o WASD per camminare · trascina col mouse per guardarti intorno · rotella per lo zoom · spazio per il colpo di luce.<br>
+    <b>Telefono:</b> dito a sinistra = cammini · dito a destra = giri lo sguardo · bottone ✦ = colpo di luce.<br>
+    Raccogli le luci, entra nei cinque portali, rispondi e trova le cinque parole. Poi cerca la porta.<br>
+    <span style="opacity:.7">Le risposte seguono la visione di chi ha fatto il gioco.</span>
+  </div>
+</div>
+<div class="velo" id="fine" style="display:none; justify-content:center">
+  <h1 id="finet"></h1>
+  <div id="fined" style="font-size:26px; margin:18px; text-align:center; color:#fd6"></div>
+  <div class="sotto" id="fines"></div>
+  <button class="grande" onclick="location.reload()">Gioca ancora</button>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+
+// ---------------------------------------------------------------- dati
+const PG = {
+  fabrizio: { nome: "Fabrizio", ruolo: "il cercatore", vel: 1.00, vita: 6, ric: .26, danno: 1, amico: "tempo", tratto: "Vede il labirinto più lontano sulla mappa.",
+    storia: "Hai una domanda in tasca da una vita. Stanotte vuoi sapere chi l'ha scritta.", domanda: ["Chi", "sta", "sognando", "questo", "gioco?"] },
+  michela: { nome: "Michela", ruolo: "la viaggiatrice", vel: 1.18, vita: 5, ric: .26, danno: 1, amico: "tempo", tratto: "Cammina svelta. Il tempo la lascia passare.",
+    storia: "Hai cambiato tante case. Stanotte cerchi quella che non si lascia.", domanda: ["Dove", "comincia", "davvero", "casa", "tua?"] },
+  jay: { nome: "Jay", ruolo: "il custode", vel: 0.88, vita: 9, ric: .28, danno: 1, amico: "collera", tratto: "Lento ma con nove cuori.",
+    storia: "Sei quello che resta quando gli altri partono. Stanotte tocca a te muoverti.", domanda: ["Che cosa", "resta", "quando", "sei tu", "a partire?"] },
+  pia: { nome: "Pia", ruolo: "la ribelle", vel: 1.00, vita: 6, ric: .30, danno: 2, amico: "collera", tratto: "Colpo doppio. La collera la riconosce e si ferma.",
+    storia: "Non ti è mai piaciuto farti dire come stanno le cose. Stanotte lo chiedi tu.", domanda: ["A chi", "devi", "ancora", "dire", "di no?"] },
+  lucia: { nome: "Lucia", ruolo: "la costante", vel: 1.00, vita: 6, ric: .26, danno: 1, amico: "paura", tratto: "Ogni tanto un cuore le torna da solo.", cura: 35,
+    storia: "Tutto cambia, tranne un profumo. Stanotte lo segui fino in fondo.", domanda: ["Che cosa", "in te", "non", "cambia", "mai?"] },
+  lello: { nome: "Lello", ruolo: "il costruttore", vel: 0.95, vita: 7, ric: .17, danno: 1, amico: "rabbia", tratto: "Colpisce svelto.",
+    storia: "Hai costruito cose per tutti. Stanotte ti chiedi che cosa stai costruendo per te.", domanda: ["Che cosa", "stai", "costruendo", "davvero,", "adesso?"] },
+  gio: { nome: "Giò", ruolo: "l'elegante", vel: 1.05, vita: 6, ric: .26, danno: 1, amico: "paura", tratto: "Dopo un colpo resta protetto a lungo. La paura non gli corre dietro.", scudo: 4,
+    storia: "Sei sempre a posto, sempre in ordine. Stanotte nessuno ti guarda.", domanda: ["Chi", "saresti", "se", "nessuno", "guardasse?"] },
+  alice: { nome: "Alice", ruolo: "la sognatrice", vel: 1.05, vita: 6, ric: .26, danno: 1, amico: "paura", tratto: "Ogni luce raccolta vale di più.",
+    storia: "Ti sei svegliata con i brillantini sul comodino. Stanotte torni a vedere da dove vengono.", domanda: ["E se", "il sogno", "fosse", "proprio", "questo?"] },
+  gp: { nome: "GP", ruolo: "il guerriero gentile", vel: 1.00, vita: 7, ric: .24, danno: 1, amico: "rabbia", tratto: "Il suo colpo attraversa i nemici. La rabbia davanti a lui si calma.", trapassa: true,
+    storia: "Sai colpire, e sai quando non farlo. Stanotte scopri quale delle due costa di più.", domanda: ["Quanta", "forza", "serve", "per", "restare fermo?"] },
+  stefania: { nome: "Stefania", ruolo: "l'atleta", vel: 1.30, vita: 5, ric: .26, danno: 1, amico: "rabbia", tratto: "La più veloce di tutti.",
+    storia: "Hai imparato a stare sotto le luci. Stanotte le luci sono spente.", domanda: ["Che cosa", "vedi", "quando", "nessuno", "applaude?"] },
+  nicolas: { nome: "Nicolas", ruolo: "il ritmo", vel: 1.10, vita: 6, ric: .14, danno: 1, amico: "tempo", tratto: "Colpisce a raffica. Con il tempo va d'accordo.",
+    storia: "Hai sempre una musica in testa. Stanotte provi a sentire che cosa c'è sotto.", domanda: ["Che", "musica", "resta", "nel", "silenzio?"] },
+  rita: { nome: "Rita", ruolo: "l'allegra", vel: 1.08, vita: 6, ric: .26, danno: 1, amico: "paura", tratto: "Passo leggero. La paura non le corre dietro.",
+    storia: "Quando parte la musica sei la prima ad alzarti. Stanotte la musica viene da lontano.", domanda: ["Che cosa", "ti fa", "ballare", "anche", "da sola?"] },
+  chiara: { nome: "Chiara (Lucy)", ruolo: "la luminosa", vel: 1.15, vita: 5, ric: .22, danno: 1, amico: "rabbia", tratto: "Svelta, e colpisce svelta. La rabbia davanti a lei si calma.",
+    storia: "Dove entri tu si accende qualcosa. Stanotte cerchi da dove viene quella luce.", domanda: ["Che cosa", "brilla", "quando", "spegni", "la luce?"] },
+  tonino: { nome: "Tonino", ruolo: "il saggio", vel: 0.90, vita: 8, ric: .28, danno: 2, amico: "tempo", tratto: "Va piano, ha otto cuori e un colpo doppio. Con il tempo va d'accordo.",
+    storia: "Ne hai viste tante, e le racconti sorridendo. Stanotte ne cerchi una che non hai ancora visto.", domanda: ["Che cosa", "hai", "visto", "che noi", "non vediamo?"] },
+  lucy: { nome: "Lucia (Lucy)", ruolo: "la curiosa", vel: 1.00, vita: 6, ric: .26, danno: 1, amico: "collera", tratto: "Ogni tanto un cuore le torna da solo. La collera la lascia stare.", cura: 40,
+    storia: "Guardi tutto da dietro gli occhiali e non ti sfugge niente. Stanotte guardi dentro.", domanda: ["Quale", "domanda", "non hai", "ancora", "fatto?"] },
+};
+const ARCH = {
+  paura:   { nome: "PAURA",   tinta: 0x4a7cff, vita: 1, vel: 4.3, scala: .9,  frase: "La paura corre più di te. Guardala e colpiscila." },
+  rabbia:  { nome: "RABBIA",  tinta: 0xff4a3a, vita: 2, vel: 2.6, scala: 1.0, frase: "La rabbia carica a scatti: spostati di lato." },
+  collera: { nome: "COLLERA", tinta: 0xc01818, vita: 5, vel: 2.0, scala: 1.6, frase: "La collera è lenta e grossa. Ci vuole pazienza." },
+  tempo:   { nome: "TEMPO",   tinta: 0xe8e8ff, vita: 99, vel: 1.3, scala: 1.1, frase: "Il tempo non si può colpire, e passa attraverso i muri. Non farti raggiungere." },
+};
+const $ = id => document.getElementById(id);
+const C = 6, W = 9, H = 7, ALT = 3.6;          // lato della cella (metri), celle, altezza dei muri
+let rnd = Math.random;
+const scegli = a => a[Math.floor(rnd() * a.length)];
+const mescola = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+// ---------------------------------------------------------------- menu
+let scelto = null, DOMANDE = [];
+fetch("domande.json").then(r => r.json()).then(d => DOMANDE = d);
+for (const k in PG) {
+  const d = document.createElement("div"); d.className = "pg";
+  d.innerHTML = `<img src="facce/${k}.jpg" alt=""><b>${PG[k].nome}</b><i>${PG[k].ruolo}</i>`;
+  d.onclick = () => { scelto = k; document.querySelectorAll(".pg").forEach(x => x.classList.remove("on")); d.classList.add("on");
+    $("scheda").innerHTML = `<b style="color:#6ff">${PG[k].nome}, ${PG[k].ruolo}</b><br>${PG[k].storia}<br><span style="opacity:.8">${PG[k].tratto} · ${PG[k].vita} cuori</span>`;
+    $("via").disabled = false; };
+  $("griglia").appendChild(d);
+}
+
+// ---------------------------------------------------------------- scena
+const tel = matchMedia("(pointer: coarse)").matches;
+const r = new THREE.WebGLRenderer({ canvas: $("gl"), antialias: !tel, powerPreference: "high-performance" });
+r.setPixelRatio(Math.min(devicePixelRatio, tel ? 1.5 : 2));
+r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.15;
+const scena = new THREE.Scene();
+scena.fog = new THREE.FogExp2(0x1a0b3a, 0.022);
+const cam = new THREE.PerspectiveCamera(58, 1, 0.1, 400);
+const comp = new EffectComposer(r);
+comp.addPass(new RenderPass(scena, cam));
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.6, 0.82);
+comp.addPass(bloom); comp.addPass(new OutputPass());
+function misura() { r.setSize(innerWidth, innerHeight); comp.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }
+addEventListener("resize", misura); misura();
+
+// cielo: sfumatura + stelle
+{
+  const c = document.createElement("canvas"); c.width = 16; c.height = 256; const g = c.getContext("2d");
+  const gr = g.createLinearGradient(0, 0, 0, 256);
+  gr.addColorStop(0, "#05020f"); gr.addColorStop(.45, "#2b0f5c"); gr.addColorStop(.62, "#b0307e"); gr.addColorStop(.72, "#ff8a4a"); gr.addColorStop(.8, "#1a0b3a"); gr.addColorStop(1, "#0b0618");
+  g.fillStyle = gr; g.fillRect(0, 0, 16, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  scena.add(new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false })));
+  const p = new Float32Array(900 * 3);
+  for (let i = 0; i < 900; i++) { const a = Math.random() * 6.283, e = Math.random() * 1.3 + .2;
+    p[i*3] = Math.cos(a) * Math.cos(e) * 280; p[i*3+1] = Math.sin(e) * 280; p[i*3+2] = Math.sin(a) * Math.cos(e) * 280; }
+  const sg = new THREE.BufferGeometry(); sg.setAttribute("position", new THREE.BufferAttribute(p, 3));
+  scena.add(new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, fog: false })));
+}
+scena.add(new THREE.HemisphereLight(0xcdb8ff, 0x402060, 1.25));
+const sole = new THREE.DirectionalLight(0xffd9c0, 1.0); sole.position.set(-30, 40, -20); scena.add(sole);
+const lume = new THREE.PointLight(0x88ffff, 3.5, 14, 1.6); scena.add(lume);
+
+// pavimento: mosaico luminoso
+{
+  const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
+  g.fillStyle = "#150a30"; g.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+    g.fillStyle = `hsl(${250 + ((x * 7 + y * 13) % 5) * 12}, 55%, ${11 + ((x + y * 3) % 4) * 3}%)`; g.fillRect(x * 64 + 2, y * 64 + 2, 60, 60); }
+  g.strokeStyle = "#5fe8ff"; g.lineWidth = 2; g.globalAlpha = .55; g.strokeRect(1, 1, 254, 254);
+  g.strokeStyle = "#ff6ad5"; g.globalAlpha = .35; g.beginPath(); g.arc(128, 128, 78, 0, 6.283); g.stroke();
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(W * 2 + 8, H * 2 + 8); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const pav = new THREE.Mesh(new THREE.PlaneGeometry((W + 4) * C, (H + 4) * C), new THREE.MeshStandardMaterial({ map: t, roughness: .55, metalness: .25, emissive: 0x24104a, emissiveIntensity: .5 }));
+  pav.rotation.x = -Math.PI / 2; pav.position.set(W * C / 2, 0, H * C / 2); scena.add(pav);
+}
+
+// ---------------------------------------------------------------- labirinto
+let est, sud, muri = [];      // est[x][y]: muro fra (x,y) e (x+1,y); sud[x][y]: fra (x,y) e (x,y+1)
+function faiLabirinto() {
+  est = [...Array(W)].map(() => Array(H).fill(true)); sud = [...Array(W)].map(() => Array(H).fill(true));
+  const visto = [...Array(W)].map(() => Array(H).fill(false)); const pila = [[0, 0]]; visto[0][0] = true;
+  while (pila.length) {
+    const [x, y] = pila[pila.length - 1];
+    const v = mescola([[1, 0], [-1, 0], [0, 1], [0, -1]]).filter(([a, b]) => x + a >= 0 && x + a < W && y + b >= 0 && y + b < H && !visto[x + a][y + b]);
+    if (!v.length) { pila.pop(); continue; }
+    const [a, b] = v[0];
+    if (a == 1) est[x][y] = false; if (a == -1) est[x - 1][y] = false; if (b == 1) sud[x][y] = false; if (b == -1) sud[x][y - 1] = false;
+    visto[x + a][y + b] = true; pila.push([x + a, y + b]);
+  }
+  for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) {
+    if (x < W - 1 && rnd() < .13) est[x][y] = false; if (y < H - 1 && rnd() < .13) sud[x][y] = false; }
+}
+const aperto = (x, y, a, b) => { const nx = x + a, ny = y + b; if (nx < 0 || ny < 0 || nx >= W || ny >= H) return false;
+  return a == 1 ? !est[x][y] : a == -1 ? !est[nx][y] : b == 1 ? !sud[x][y] : !sud[x][ny]; };
+function distanze(x0, y0) {      // passi di strada da una cella a tutte le altre
+  const d = [...Array(W)].map(() => Array(H).fill(-1)); d[x0][y0] = 0; const q = [[x0, y0]];
+  while (q.length) { const [x, y] = q.shift(); for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (aperto(x, y, a, b) && d[x + a][y + b] < 0) { d[x + a][y + b] = d[x][y] + 1; q.push([x + a, y + b]); } }
+  return d;
+}
+const cella = v => [Math.max(0, Math.min(W - 1, Math.floor(v.x / C))), Math.max(0, Math.min(H - 1, Math.floor(v.z / C)))];
+const centro = (x, y) => new THREE.Vector3(x * C + C / 2, 0, y * C + C / 2);
+
+function costruisciMuri() {
+  const seg = [], S = 0.35;
+  for (let x = 0; x < W; x++) { seg.push([x * C, 0, (x + 1) * C, 0]); seg.push([x * C, H * C, (x + 1) * C, H * C]); }
+  for (let y = 0; y < H; y++) { seg.push([0, y * C, 0, (y + 1) * C]); seg.push([W * C, y * C, W * C, (y + 1) * C]); }
+  for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) {
+    if (x < W - 1 && est[x][y]) seg.push([(x + 1) * C, y * C, (x + 1) * C, (y + 1) * C]);
+    if (y < H - 1 && sud[x][y]) seg.push([x * C, (y + 1) * C, (x + 1) * C, (y + 1) * C]); }
+  muri = seg.map(([a, b, c, d]) => ({ x0: Math.min(a, c) - S, x1: Math.max(a, c) + S, z0: Math.min(b, d) - S, z1: Math.max(b, d) + S }));
+  const n = muri.length, m = new THREE.Matrix4(), col = new THREE.Color();
+  const corpo = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ roughness: .5, metalness: .35 }), n);
+  const filo = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), n);
+  const base = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), n);
+  muri.forEach((w, i) => {
+    const cx = (w.x0 + w.x1) / 2, cz = (w.z0 + w.z1) / 2, lx = w.x1 - w.x0, lz = w.z1 - w.z0;
+    const h = (0.52 + 0.33 * Math.sin(cx * .13 + cz * .09) + 1) % 1;
+    m.makeScale(lx, ALT, lz).setPosition(cx, ALT / 2, cz); corpo.setMatrixAt(i, m); corpo.setColorAt(i, col.setHSL(h, .55, .2));
+    m.makeScale(lx + .06, .09, lz + .06).setPosition(cx, ALT + .04, cz); filo.setMatrixAt(i, m); filo.setColorAt(i, col.setHSL(h, 1, .62));
+    m.makeScale(lx + .1, .06, lz + .1).setPosition(cx, .03, cz); base.setMatrixAt(i, m); base.setColorAt(i, col.setHSL((h + .5) % 1, 1, .55));
+  });
+  scena.add(corpo, filo, base);
+  // cristalli agli incroci
+  const cg = new THREE.OctahedronGeometry(.42), cri = new THREE.InstancedMesh(cg, new THREE.MeshBasicMaterial(), (W + 1) * (H + 1));
+  let k = 0; for (let x = 0; x <= W; x++) for (let y = 0; y <= H; y++) { m.makeScale(1, 1.9, 1).setPosition(x * C, ALT + .95, y * C); cri.setMatrixAt(k, m); cri.setColorAt(k++, col.setHSL((x * .11 + y * .17) % 1, 1, .6)); }
+  scena.add(cri);
+}
+function dentroMuro(x, z, rg) { for (const w of muri) if (x > w.x0 - rg && x < w.x1 + rg && z > w.z0 - rg && z < w.z1 + rg) return true; return false; }
+
+// polvere di luce
+const polvere = (() => { const n = 700, p = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { p[i*3] = Math.random() * W * C; p[i*3+1] = Math.random() * 7; p[i*3+2] = Math.random() * H * C; }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(p, 3));
+  const o = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffd9ff, size: .05, transparent: true, opacity: .7 })); scena.add(o); return o; })();
+
+// ---------------------------------------------------------------- oggetti del gioco
+function etichetta(testo, colore = "#fff") {
+  const c = document.createElement("canvas"); c.width = 512; c.height = 96; const g = c.getContext("2d");
+  g.font = "bold 56px Segoe UI, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.shadowColor = "#000"; g.shadowBlur = 10; g.fillStyle = colore; g.fillText(testo, 256, 50);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false })); s.scale.set(3.2, .6, 1); return s;
+}
+const G = { stato: "menu", parole: 0, luci: [], portali: [], nemici: [], colpi: [], porta: null, cuori: 6, scudo: 0, tRic: 0, tempo: 0, cons: 0, visti: null, lette: {}, fatti: new Set() };
+const COLORI_LUCE = [0x66ffff, 0xff66dd, 0xffdd66, 0x88ff88, 0xaa88ff, 0xff8866];
+function faiMondo() {
+  faiLabirinto(); costruisciMuri();
+  const d0 = distanze(0, 0); const tutte = []; for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) tutte.push([x, y]);
+  // porta: la cella più lontana
+  let pc = tutte.reduce((a, b) => d0[b[0]][b[1]] > d0[a[0]][a[1]] ? b : a);
+  const pg = new THREE.Group(); pg.position.copy(centro(...pc));
+  const anello = new THREE.Mesh(new THREE.TorusGeometry(1.7, .16, 12, 48), new THREE.MeshBasicMaterial({ color: 0x555577 })); anello.position.y = 2;
+  const disco = new THREE.Mesh(new THREE.CircleGeometry(1.6, 40), new THREE.MeshBasicMaterial({ color: 0x220a44, side: THREE.DoubleSide, transparent: true, opacity: .85 })); disco.position.y = 2;
+  const pe = etichetta("LA PORTA", "#ffd76a"); pe.position.y = 4.4; pg.add(anello, disco, pe); scena.add(pg);
+  G.porta = { g: pg, anello, disco, c: pc, aperta: false };
+  // cinque portali: celle lontane fra loro, meglio se vicoli ciechi
+  const usate = [[0, 0], pc]; const lont = c => Math.min(...usate.map(u => Math.abs(u[0] - c[0]) + Math.abs(u[1] - c[1])));
+  for (let i = 0; i < 5; i++) {
+    const cand = tutte.filter(c => lont(c) >= 3).map(c => ({ c, v: lont(c) + ([[1,0],[-1,0],[0,1],[0,-1]].filter(([a, b]) => aperto(c[0], c[1], a, b)).length == 1 ? 3 : 0) + rnd() }));
+    const c = cand.sort((a, b) => b.v - a.v)[0].c; usate.push(c);
+    const g = new THREE.Group(); g.position.copy(centro(...c)); const col = new THREE.Color().setHSL(i / 5, 1, .6);
+    const a1 = new THREE.Mesh(new THREE.TorusGeometry(1.15, .09, 10, 40), new THREE.MeshBasicMaterial({ color: col })); a1.position.y = 1.5;
+    const a2 = new THREE.Mesh(new THREE.TorusGeometry(.8, .06, 10, 40), new THREE.MeshBasicMaterial({ color: 0xffffff })); a2.position.y = 1.5;
+    const col2 = new THREE.Mesh(new THREE.CylinderGeometry(.5, 1.2, 9, 20, 1, true), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: .16, side: THREE.DoubleSide, depthWrite: false })); col2.position.y = 4.5;
+    const e = etichetta("✦ ENTRA", "#fff"); e.position.y = 3.3; g.add(a1, a2, col2, e); scena.add(g);
+    G.portali.push({ g, a1, a2, e, c, fatto: false, col });
+  }
+  // 26 luci di consapevolezza
+  const libere = mescola(tutte.filter(c => !usate.some(u => u[0] == c[0] && u[1] == c[1])));
+  for (let i = 0; i < 26; i++) { const c = libere[i % libere.length];
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(.24, 1), new THREE.MeshBasicMaterial({ color: COLORI_LUCE[i % 6] }));
+    m.position.copy(centro(...c)).add(new THREE.Vector3((rnd() - .5) * 3.4, 1.1, (rnd() - .5) * 3.4)); scena.add(m); G.luci.push(m); }
+  // archetipi: mai vicino alla partenza
+  const tipi = ["paura", "paura", "paura", "rabbia", "rabbia", "collera", "collera", "tempo", "paura", "rabbia"];
+  const lontane = mescola(tutte.filter(c => d0[c[0]][c[1]] >= 5 && !(c[0] == pc[0] && c[1] == pc[1])));
+  tipi.forEach((t, i) => { const a = ARCH[t], c = lontane[i % lontane.length], g = new THREE.Group();
+    const corpo = new THREE.Mesh(new THREE.ConeGeometry(.62, 1.9, 14), new THREE.MeshStandardMaterial({ color: 0x0a0612, emissive: a.tinta, emissiveIntensity: .25, roughness: .9, transparent: true, opacity: .93 })); corpo.position.y = .95;
+    const testa = new THREE.Mesh(new THREE.SphereGeometry(.38, 16, 12), corpo.material); testa.position.y = 1.95;
+    const om = new THREE.MeshBasicMaterial({ color: a.tinta });
+    const o1 = new THREE.Mesh(new THREE.SphereGeometry(.07, 8, 8), om), o2 = o1.clone(); o1.position.set(-.14, 2, .33); o2.position.set(.14, 2, .33);
+    const e = etichetta(a.nome, "#" + new THREE.Color(a.tinta).getHexString()); e.position.y = 2.9;
+    g.add(corpo, testa, o1, o2, e); g.scale.setScalar(a.scala); g.position.copy(centro(...c)); scena.add(g);
+    G.nemici.push({ t, a, g, vita: a.vita, sveglio: false, esita: 0, scatto: 0, om, e }); });
+  G.visti = [...Array(W)].map(() => Array(H).fill(false));
+}
+
+// ---------------------------------------------------------------- personaggio
+const io = { g: new THREE.Group(), mixer: null, az: {}, ora: "", dir: 0, vel: new THREE.Vector3() };
+scena.add(io.g);
+const ombra = new THREE.Mesh(new THREE.CircleGeometry(.55, 24), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: .45, depthWrite: false }));
+ombra.rotation.x = -Math.PI / 2; ombra.position.y = .02; io.g.add(ombra);
+function clip(nome, j) {
+  const tr = j.tracce.filter(t => t.p == "rotation").map(t => new THREE.QuaternionKeyframeTrack(t.o + ".quaternion", t.t, t.v));
+  return new THREE.AnimationClip(nome, j.durata, tr);
+}
+async function caricaPersonaggio(k) {
+  const car = new GLTFLoader();
+  const [glb, cam_, fer] = await Promise.all([
+    new Promise((ok, no) => car.load(`modelli/${k}.glb`, ok, p => { if (p.total) $("caricot").textContent = "Carico " + PG[k].nome + "… " + Math.round(100 * p.loaded / p.total) + "%"; }, no)),
+    fetch("anim/cammina.json").then(r => r.json()), fetch("anim/fermo.json").then(r => r.json())]);
+  const m = glb.scene; m.traverse(o => { if (o.isMesh) { o.frustumCulled = false; o.material.normalMap = null; o.material.needsUpdate = true; } });   // la mappa delle normali dava punti non validi che il bagliore allargava a tutto lo schermo
+  let b = new THREE.Box3().setFromObject(m); m.scale.multiplyScalar(1.7 / (b.max.y - b.min.y));
+  b = new THREE.Box3().setFromObject(m); const c = b.getCenter(new THREE.Vector3()); m.position.set(-c.x, -b.min.y, -c.z);
+  io.g.add(m); io.mixer = new THREE.AnimationMixer(m);
+  io.az.cammina = io.mixer.clipAction(clip("cammina", cam_)); io.az.fermo = io.mixer.clipAction(clip("fermo", fer));
+  io.az.fermo.play(); io.ora = "fermo";
+}
+function muovi(nome) { if (io.ora == nome) return; io.az[nome].reset().fadeIn(.18).play(); io.az[io.ora].fadeOut(.18); io.ora = nome; }
+
+// ---------------------------------------------------------------- comandi
+const tasti = {}; let camYaw = Math.PI, camPitch = .42, camDist = 6.6; const leva = { on: false, id: -1, x: 0, y: 0, ox: 0, oy: 0 }; let guarda = { id: -1, x: 0, y: 0 };
+addEventListener("keydown", e => { tasti[e.code] = true; if (e.code == "Space") { e.preventDefault(); spara(); } });
+addEventListener("keyup", e => tasti[e.code] = false);
+const gl = $("gl");
+gl.addEventListener("pointerdown", e => {
+  if (e.pointerType == "touch" && e.clientX < innerWidth * .42) { leva.on = true; leva.id = e.pointerId; leva.ox = e.clientX; leva.oy = e.clientY; leva.x = leva.y = 0;
+    const l = $("leva"); l.style.display = "block"; l.style.left = (e.clientX - 65) + "px"; l.style.top = (e.clientY - 65) + "px"; l.style.bottom = "auto"; }
+  else { guarda = { id: e.pointerId, x: e.clientX, y: e.clientY }; }
+  gl.setPointerCapture(e.pointerId);
+});
+gl.addEventListener("pointermove", e => {
+  if (leva.on && e.pointerId == leva.id) { let dx = (e.clientX - leva.ox) / 55, dy = (e.clientY - leva.oy) / 55; const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+    leva.x = dx; leva.y = dy; $("leva").firstElementChild.style.transform = `translate(${dx * 40}px, ${dy * 40}px)`; }
+  else if (e.pointerId == guarda.id) { camYaw -= (e.clientX - guarda.x) * .0055; camPitch = Math.max(-.1, Math.min(1.25, camPitch + (e.clientY - guarda.y) * .004)); guarda.x = e.clientX; guarda.y = e.clientY; }
+});
+const su = e => { if (e.pointerId == leva.id) { leva.on = false; leva.id = -1; leva.x = leva.y = 0; $("leva").style.display = "none"; } if (e.pointerId == guarda.id) guarda.id = -1; };
+gl.addEventListener("pointerup", su); gl.addEventListener("pointercancel", su);
+gl.addEventListener("wheel", e => { camDist = Math.max(2.4, Math.min(11, camDist + e.deltaY * .004)); });
+$("spara").addEventListener("pointerdown", e => { e.preventDefault(); spara(); });
+
+// ---------------------------------------------------------------- suoni
+let ac = null;
+function nota(f, d = .15, tipo = "sine", v = .12, f2 = null) { try { ac = ac || new AudioContext(); const o = ac.createOscillator(), g = ac.createGain(); o.type = tipo; o.frequency.value = f;
+  if (f2) o.frequency.exponentialRampToValueAtTime(f2, ac.currentTime + d); g.gain.value = v; g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + d); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + d); } catch (e) {} }
+const vibra = p => { try { navigator.userActivation && navigator.userActivation.hasBeenActive && navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+
+// ---------------------------------------------------------------- regole
+let tMsg = 0;
+function msg(t, s = 3.5) { const m = $("msg"); m.textContent = t; m.style.opacity = 1; tMsg = s; }
+function hud() { const p = PG[scelto]; $("cuori").textContent = "♥".repeat(Math.max(0, G.cuori)) + "♡".repeat(Math.max(0, p.vita - G.cuori));
+  $("parole").textContent = G.parole + "/5"; $("cons").textContent = Math.round(G.cons) + "%"; $("frase").textContent = p.domanda.slice(0, G.parole).join(" ") + (G.parole && G.parole < 5 ? " …" : ""); }
+function spara() {
+  if (G.stato != "gioco" || G.tRic > 0) return; const p = PG[scelto]; G.tRic = p.ric + .12;
+  let dir = new THREE.Vector3(Math.sin(io.dir), 0, Math.cos(io.dir)), bers = null, best = 16;
+  for (const n of G.nemici) if (n.vita > 0 && n.sveglio && n.t != "tempo") { const d = n.g.position.distanceTo(io.g.position); if (d < best) { best = d; bers = n; } }
+  if (bers) { dir = bers.g.position.clone().sub(io.g.position).setY(0).normalize(); io.dir = Math.atan2(dir.x, dir.z); }
+  const m = new THREE.Mesh(new THREE.SphereGeometry(.17, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  m.position.copy(io.g.position).add(new THREE.Vector3(0, 1.15, 0)).addScaledVector(dir, .5); scena.add(m);
+  G.colpi.push({ m, dir, vita: 1.5, bers, colpiti: new Set() }); nota(880, .12, "triangle", .08, 1500);
+}
+function ferito(perche) {
+  if (G.scudo > 0) return; G.cuori--; G.scudo = PG[scelto].scudo || 2.2; nota(160, .35, "sawtooth", .15, 60); vibra(260); msg(perche); hud();
+  if (G.cuori <= 0) { G.cuori = PG[scelto].vita; io.g.position.copy(centro(0, 0)); msg("Sei caduto. Riparti dall'ingresso: le parole restano tue.", 5); hud(); }
+}
+function apriEnigma(po) {
+  G.stato = "enigma"; G.po = po; for (const k in tasti) tasti[k] = false;
+  let lista = DOMANDE.filter(d => !G.fatti.has(d[0]) && (d[4] == "" || d[4].toLowerCase() == scelto));
+  const mia = lista.filter(d => d[4] && !G.miaFatta); let d = (mia.length && G.parole == 2) ? mia[0] : scegli(lista.filter(d => d[4] == "") );
+  if (!d) d = scegli(DOMANDE); G.fatti.add(d[0]); if (d[4]) G.miaFatta = true;
+  $("eq").textContent = d[0]; const er = $("er"); er.innerHTML = "";
+  mescola([[d[1], true], [d[2], false], [d[3], false]]).forEach(([t, ok]) => { const b = document.createElement("button"); b.textContent = t;
+    b.onclick = () => { if (ok) { po.fatto = true; po.a1.material.color.set(0x556); po.a2.material.color.set(0x556); po.e.visible = false; G.parole++;
+        nota(660, .15, "triangle", .12); setTimeout(() => nota(990, .3, "triangle", .12), 140); vibra([40, 60, 40, 60, 40]); chiudiEnigma();
+        msg("Giusto! Parola trovata: «" + PG[scelto].domanda[G.parole - 1] + "». " + (G.parole < 5 ? "Te ne mancano " + (5 - G.parole) + "." : "La porta è aperta: cercala sulla mappa."), 5);
+        if (G.parole == 5) { G.porta.aperta = true; G.porta.anello.material.color.set(0xffe27a); G.porta.disco.material.color.set(0xfff2c0); }
+        hud(); }
+      else { nota(140, .4, "square", .1); vibra(350); G.cuori--; G.cons = Math.max(0, G.cons - 6); hud(); if (G.cuori <= 0) { chiudiEnigma(); G.scudo = 0; G.cuori = 1; ferito("Risposta sbagliata."); } else apriEnigma(po); } };
+    er.appendChild(b); });
+  $("enigma").style.display = "flex";
+}
+function chiudiEnigma() { $("enigma").style.display = "none"; G.stato = "gioco"; G.fuga = 1.2; }
+$("eesci").onclick = chiudiEnigma;
+function vittoria() { G.stato = "fine"; $("hud").style.display = $("mappa").style.display = $("spara").style.display = "none";
+  $("finet").textContent = "La porta si è aperta"; $("fined").textContent = PG[scelto].domanda.join(" ");
+  $("fines").textContent = "Era la domanda nascosta di " + PG[scelto].nome + ". Consapevolezza: " + Math.round(G.cons) + "%. La risposta non è nel gioco.";
+  $("fine").style.display = "flex"; [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => nota(f, .5, "triangle", .12), i * 170)); }
+
+// ---------------------------------------------------------------- mappa
+const mc = $("mappa").getContext("2d");
+function mappa() {
+  const s = 17, ox = 8, oy = 7; mc.clearRect(0, 0, 170, 134); mc.lineWidth = 2;
+  for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) if (G.visti[x][y]) {
+    mc.fillStyle = "#6ff2"; mc.fillRect(ox + x * s, oy + y * s, s, s); mc.strokeStyle = "#9ff"; mc.beginPath();
+    if (!aperto(x, y, 1, 0)) { mc.moveTo(ox + (x + 1) * s, oy + y * s); mc.lineTo(ox + (x + 1) * s, oy + (y + 1) * s); }
+    if (!aperto(x, y, -1, 0)) { mc.moveTo(ox + x * s, oy + y * s); mc.lineTo(ox + x * s, oy + (y + 1) * s); }
+    if (!aperto(x, y, 0, 1)) { mc.moveTo(ox + x * s, oy + (y + 1) * s); mc.lineTo(ox + (x + 1) * s, oy + (y + 1) * s); }
+    if (!aperto(x, y, 0, -1)) { mc.moveTo(ox + x * s, oy + y * s); mc.lineTo(ox + (x + 1) * s, oy + y * s); }
+    mc.stroke(); }
+  const pt = (c, col, rg) => { mc.fillStyle = col; mc.beginPath(); mc.arc(ox + (c[0] + .5) * s, oy + (c[1] + .5) * s, rg, 0, 6.283); mc.fill(); };
+  G.portali.forEach(p => pt(p.c, p.fatto ? "#667" : "#f6f", 4)); pt(G.porta.c, G.porta.aperta ? "#fd6" : "#886", 5);
+  const px = ox + io.g.position.x / C * s, py = oy + io.g.position.z / C * s; mc.save(); mc.translate(px, py); mc.rotate(-io.dir); mc.fillStyle = "#fff";
+  mc.beginPath(); mc.moveTo(0, 6); mc.lineTo(-4, -4); mc.lineTo(4, -4); mc.fill(); mc.restore();
+}
+
+// ---------------------------------------------------------------- ciclo
+const orologio = new THREE.Clock(); const tmp = new THREE.Vector3();
+function passo(dt) {
+  const p = PG[scelto]; G.tempo += dt; G.tRic -= dt; G.scudo -= dt; if (G.fuga > 0) G.fuga -= dt;
+  if (tMsg > 0 && (tMsg -= dt) <= 0) $("msg").style.opacity = 0;
+  if (p.cura && G.cuori < p.vita && (G.tCura = (G.tCura || 0) + dt) > p.cura) { G.tCura = 0; G.cuori++; hud(); msg("Un cuore ti è tornato da solo."); }
+  // movimento rispetto allo sguardo
+  let mx = leva.x + ((tasti.KeyD || tasti.ArrowRight) ? 1 : 0) - ((tasti.KeyA || tasti.ArrowLeft) ? 1 : 0);
+  let mz = leva.y + ((tasti.KeyS || tasti.ArrowDown) ? 1 : 0) - ((tasti.KeyW || tasti.ArrowUp) ? 1 : 0);
+  if (tasti.KeyQ) camYaw += dt * 2; if (tasti.KeyE) camYaw -= dt * 2;
+  const l = Math.hypot(mx, mz);
+  if (l > .08) { if (l > 1) { mx /= l; mz /= l; }
+    const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);            // avanti = dove guarda la camera
+    const vx = (fx * -mz + -fz * mx), vz = (fz * -mz + fx * mx); const v = 5.2 * p.vel * dt;
+    const nx = io.g.position.x + vx * v, nz = io.g.position.z + vz * v;
+    if (!dentroMuro(nx, io.g.position.z, .45)) io.g.position.x = nx; if (!dentroMuro(io.g.position.x, nz, .45)) io.g.position.z = nz;
+    const vd = Math.atan2(vx, vz); let d = vd - io.dir; d = Math.atan2(Math.sin(d), Math.cos(d)); io.dir += d * Math.min(1, dt * 12);
+    muovi("cammina"); io.az.cammina.timeScale = 1.25 * p.vel * Math.min(1, l) + .2;
+    if ((G.tPasso = (G.tPasso || 0) + dt) > .34 / p.vel) { G.tPasso = 0; nota(90 + Math.random() * 30, .05, "triangle", .04); }
+  } else muovi("fermo");
+  io.g.rotation.y = io.dir; io.mixer.update(dt);
+  io.g.visible = !(G.scudo > 0 && Math.floor(G.tempo * 12) % 2);
+  const [cx, cy] = cella(io.g.position); const rg = scelto == "fabrizio" ? 2 : 1;
+  for (let a = -rg; a <= rg; a++) for (let b = -rg; b <= rg; b++) if (cx + a >= 0 && cx + a < W && cy + b >= 0 && cy + b < H && Math.abs(a) + Math.abs(b) <= rg) G.visti[cx + a][cy + b] = true;
+  // luci
+  for (const m of G.luci) { if (!m.visible) continue; m.rotation.y += dt * 2; m.position.y = 1.1 + Math.sin(G.tempo * 2 + m.position.x) * .15;
+    if (m.position.distanceTo(tmp.copy(io.g.position).setY(1.1)) < 1.25) { m.visible = false; G.cons = Math.min(100, G.cons + (scelto == "alice" ? 5 : 100 / 26)); nota(1200, .18, "sine", .1, 1800); vibra([25, 40, 25]); hud(); } }
+  // portali e porta
+  for (const po of G.portali) { po.a1.rotation.y += dt * 1.4; po.a2.rotation.x += dt * 1.1;
+    if (!po.fatto && G.stato == "gioco" && !(G.fuga > 0) && po.g.position.distanceTo(io.g.position) < 1.3) apriEnigma(po); }
+  G.porta.anello.rotation.z += dt * (G.porta.aperta ? 1.5 : .2);
+  if (G.porta.g.position.distanceTo(io.g.position) < 1.6) { if (G.porta.aperta) return vittoria(); if (!G.avvPorta) { G.avvPorta = 1; msg("La porta è chiusa. Servono cinque parole: hai " + G.parole + "."); setTimeout(() => G.avvPorta = 0, 5000); } }
+  // archetipi
+  const dist = distanze(cx, cy);
+  for (const n of G.nemici) { if (n.vita <= 0) continue; const g = n.g, d = g.position.distanceTo(io.g.position), [nx, ny] = cella(g.position);
+    if (!n.sveglio) { if (G.tempo > 8 && dist[nx][ny] >= 0 && dist[nx][ny] <= 3) { n.sveglio = true; n.esita = 1.3; nota(110, .5, "sawtooth", .08, 70);
+        if (!G.lette[n.t]) { G.lette[n.t] = 1; msg(n.a.frase, 5); } } else { g.position.y = Math.sin(G.tempo + nx) * .05; continue; } }
+    if (n.esita > 0) { n.esita -= dt; g.lookAt(io.g.position.x, g.position.y, io.g.position.z); continue; }
+    if (n.t == p.amico) { g.lookAt(io.g.position.x, g.position.y, io.g.position.z); continue; }
+    let bers; if (n.t == "tempo" || (nx == cx && ny == cy)) bers = io.g.position; else { let m = null; for (const [a, b] of [[1,0],[-1,0],[0,1],[0,-1]]) if (aperto(nx, ny, a, b) && dist[nx + a][ny + b] >= 0 && (!m || dist[nx + a][ny + b] < dist[m[0]][m[1]])) m = [nx + a, ny + b]; bers = m ? centro(...m) : io.g.position; }
+    let v = n.a.vel; if (n.t == "rabbia") { n.scatto -= dt; if (n.scatto < -1.6) n.scatto = .45; v = n.scatto > 0 ? 8 : 1.2; }
+    tmp.copy(bers).sub(g.position).setY(0); if (tmp.lengthSq() > .01) { tmp.normalize(); g.position.addScaledVector(tmp, v * dt); g.rotation.y = Math.atan2(tmp.x, tmp.z); }
+    g.position.y = Math.abs(Math.sin(G.tempo * 5 + nx)) * .12;
+    if (d < .95 * n.a.scala + .3) { ferito(n.a.nome[0] + n.a.nome.slice(1).toLowerCase() + " ti ha raggiunto."); tmp.copy(g.position).sub(io.g.position).setY(0).normalize();
+      const rx = g.position.x + tmp.x * 3, rz = g.position.z + tmp.z * 3; if (n.t == "tempo" || !dentroMuro(rx, rz, .5)) { g.position.x = rx; g.position.z = rz; } n.esita = 1; } }
+  // colpi
+  for (const c of G.colpi) { c.vita -= dt; if (c.bers && c.bers.vita > 0) { tmp.copy(c.bers.g.position).setY(1.15).sub(c.m.position).normalize(); c.dir.lerp(tmp, Math.min(1, dt * 6)).normalize(); }
+    c.m.position.addScaledVector(c.dir, 19 * dt); if (dentroMuro(c.m.position.x, c.m.position.z, 0)) c.vita = 0;
+    for (const n of G.nemici) if (n.vita > 0 && n.sveglio && n.t != "tempo" && !c.colpiti.has(n) && tmp.copy(n.g.position).setY(c.m.position.y).distanceTo(c.m.position) < .75 * n.a.scala) {
+      c.colpiti.add(n); n.vita -= p.danno; n.esita = .25; nota(300, .12, "square", .07, 120); if (!p.trapassa) c.vita = 0;
+      if (n.vita <= 0) { scena.remove(n.g); G.cons = Math.min(100, G.cons + 3); msg(n.a.nome + " si è dissolta. +3 consapevolezza"); nota(500, .4, "sine", .1, 1400); vibra(60); hud(); } }
+    if (c.vita <= 0) scena.remove(c.m); }
+  G.colpi = G.colpi.filter(c => c.vita > 0);
+}
+function camera() {
+  const bers = tmp.copy(io.g.position).add(new THREE.Vector3(0, 1.75, 0));
+  const dx = Math.sin(camYaw) * Math.cos(camPitch), dy = Math.sin(camPitch), dz = Math.cos(camYaw) * Math.cos(camPitch);
+  let d = camDist; for (let i = 1; i <= 14; i++) { const t = camDist * i / 14; const y = bers.y + dy * t; if (y < ALT + .3 && dentroMuro(bers.x + dx * t, bers.z + dz * t, .25)) { d = Math.max(.9, t - camDist / 14 - .15); break; } }
+  cam.position.set(bers.x + dx * d, Math.max(.4, bers.y + dy * d), bers.z + dz * d); cam.lookAt(bers.x, bers.y, bers.z);
+  lume.position.set(io.g.position.x, 2.4, io.g.position.z);
+}
+let tMappa = 0;
+r.setAnimationLoop(() => {
+  const dt = Math.min(.05, orologio.getDelta());
+  if (G.stato == "gioco") { passo(dt); if ((tMappa += dt) > .12) { tMappa = 0; mappa(); } }
+  else if (io.mixer && G.stato == "enigma") io.mixer.update(dt);
+  const pp = polvere.geometry.attributes.position; for (let i = 0; i < pp.count; i += 7) { pp.array[i * 3 + 1] += dt * .5; if (pp.array[i * 3 + 1] > 7) pp.array[i * 3 + 1] = 0; } pp.needsUpdate = true;
+  if (G.stato != "menu") camera(); else { const t = performance.now() / 9000; cam.position.set(W * C / 2 + Math.sin(t) * 34, 26, H * C / 2 + Math.cos(t) * 34); cam.lookAt(W * C / 2, 0, H * C / 2); }
+  comp.render();
+});
+faiMondo();
+
+// ---------------------------------------------------------------- il bosco costruito in Blender (alberi e rocce veri), intorno al labirinto
+(async () => {
+  let g; try { g = await new GLTFLoader().loadAsync("mondo/bosco.glb"); } catch (e) { console.warn("bosco non caricato", e); return; }
+  const base = {};
+  for (const c of [...g.scene.children]) {
+    c.traverse(o => { if (o.isMesh) { const m = o.material; m.normalMap = null; if (m.map) { m.emissiveMap = m.map; m.emissive = new THREE.Color(.3, .25, .36); } if (m.transparent || m.alphaTest > 0) { m.transparent = false; m.alphaTest = .5; m.side = THREE.DoubleSide; } m.needsUpdate = true; } });
+    const b = new THREE.Box3().setFromObject(c), ce = b.getCenter(new THREE.Vector3()), gr = new THREE.Group();
+    c.position.sub(new THREE.Vector3(ce.x, b.min.y, ce.z)); gr.add(c); base[c.name] = gr;
+  }
+  let sm = 12345; const rr = () => (sm = (sm * 16807) % 2147483647) / 2147483647;
+  const metti = (nome, x, z, sc) => { const k = Object.keys(base).find(k => k.startsWith(nome)); if (!k) return; const o = base[k].clone(); o.position.set(x, 0, z); o.rotation.y = rr() * 6.28; o.scale.setScalar(sc); scena.add(o); };
+  const LX = W * C, LZ = H * C, bordo = (t, fuori) => {        // un punto sul perimetro (t da 0 a 1), spostato in fuori
+    const per = 2 * (LX + LZ); let d = t * per;
+    if (d < LX) return [d, -fuori]; d -= LX; if (d < LZ) return [LX + fuori, d]; d -= LZ; if (d < LX) return [LX - d, LZ + fuori]; d -= LX; return [-fuori, LZ - d]; };
+  for (let i = 0; i < 24; i++) { const [x, z] = bordo((i + rr() * .6) / 24, 4 + rr() * 6); metti("albero_" + (1 + i % 4), x, z, .8 + rr() * .6); }
+  for (let i = 0; i < 18; i++) { const [x, z] = bordo(rr(), 2 + rr() * 7); metti("fungo_" + (1 + i % 3), x, z, .7 + rr() * .9); }
+  for (let i = 0; i < 16; i++) { const [x, z] = bordo(rr(), 2 + rr() * 9); metti(i % 2 ? "boulder_01" : "rock_moss_set_01", x, z, .7 + rr() * .8); }
+  for (let i = 0; i < 46; i++) { const [x, z] = bordo(rr(), 1.2 + rr() * 8); metti("fern_02", x, z, 1 + rr() * 1.2); }
+})();
+
+$("via").onclick = async () => {
+  $("menu").style.display = "none"; $("carico").style.display = "flex"; nota(440, .1);
+  try { await caricaPersonaggio(scelto); } catch (e) { $("caricot").textContent = "Non riesco a caricare il personaggio: " + e.message; return; }
+  io.g.position.copy(centro(0, 0)); io.dir = 0; G.cuori = PG[scelto].vita; G.stato = "gioco";
+  // parte guardando verso un corridoio aperto
+  for (const [a, b, y] of [[1, 0, -Math.PI / 2], [0, 1, Math.PI], [-1, 0, Math.PI / 2], [0, -1, 0]]) if (aperto(0, 0, a, b)) { camYaw = y; io.dir = Math.atan2(a, b); break; }
+  $("carico").style.display = "none"; $("hud").style.display = "block"; $("mappa").style.display = "block"; $("spara").style.display = "block"; hud();
+  msg(PG[scelto].storia + " Cerca i portali ✦ (i punti rosa sulla mappa).", 7);
+};
+window.__g = { r, scena, cam, comp, bloom, G, io, PG, cella, centro, aperto, distanze, get scelto() { return scelto; }, apriEnigma, cam: () => ({ camYaw, camPitch }) };
+</script>
+</body>
+</html>

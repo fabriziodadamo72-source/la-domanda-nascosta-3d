@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prova del telefono</title>
+<style>
+  body { margin: 0; padding: 16px; background: #12151c; color: #f2f2f2; font-family: system-ui, "Segoe UI", Roboto, sans-serif; }
+  h1 { font-size: 1.3rem; margin: 4px 0 6px; }
+  p { color: #b9c0cc; margin: 0 0 14px; }
+  button { width: 100%; padding: 16px; font-size: 1.15rem; font-weight: 700; border: 0; border-radius: 999px; background: #ffd34d; color: #1a1a1a; }
+  .r { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: #1c212b; border-left: 8px solid #555; }
+  .r b { display: block; font-size: 1.05rem; }
+  .r span { color: #b9c0cc; font-size: .92rem; word-break: break-word; }
+  .ok { border-left-color: #3ecf6b; } .no { border-left-color: #ff5d5d; } .forse { border-left-color: #ffb13d; }
+  video { width: 100%; max-height: 180px; object-fit: cover; border-radius: 10px; margin-top: 8px; display: none; }
+</style>
+</head>
+<body>
+<h1>Prova del telefono</h1>
+<p>Premi il bottone giallo, rispondi «Consenti» alle richieste, aspetta dieci secondi e mandami una foto di questa schermata.</p>
+<button id="b">Prova</button>
+<div class="r" id="cam"><b>Fotocamera</b><span>da provare</span><video id="v" playsinline muted autoplay></video></div>
+<div class="r" id="mov"><b>Sensori di movimento</b><span>da provare</span></div>
+<div class="r" id="bus"><b>Bussola</b><span>da provare</span></div>
+<div class="r" id="gps"><b>Posizione (GPS)</b><span>da provare</span></div>
+<div class="r" id="ra"><b>Realtà aumentata vera (pareti e distanze)</b><span>da provare</span></div>
+<div class="r" id="pas"><b>Contapassi (accelerometro)</b><span>da provare</span></div>
+<div class="r" id="tel"><b>Telefono e browser</b><span></span></div>
+<script>
+  const q = id => document.getElementById(id);
+  function metti(id, stato, testo) { const e = q(id); e.className = 'r ' + stato; e.querySelector('span').textContent = testo; }
+  const ua = navigator.userAgent;
+  const br = navigator.brave ? 'Brave' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /CriOS|Chrome/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : 'altro';
+  const so = /Android ([\d.]+)/.exec(ua) ? 'Android ' + /Android ([\d.]+)/.exec(ua)[1] : /iPhone|iPad/.test(ua) ? 'iPhone / iPad' : 'computer';
+  q('tel').querySelector('span').textContent = so + ' · ' + br + ' · ' + (isSecureContext ? 'pagina sicura' : 'pagina NON sicura');
+  q('b').onclick = async () => {
+    q('b').textContent = 'Prova in corso…';
+    // sensori (il permesso va chiesto subito, dentro il tocco)
+    let n = 0, ultimo = null, assoluta = false, nb = 0;
+    const senti = e => { if (e.alpha == null) return; n++; ultimo = e; if (e.absolute || e.webkitCompassHeading != null) { assoluta = true; nb++; } };
+    try {
+      if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) {
+        const r = await DeviceOrientationEvent.requestPermission();
+        if (r !== 'granted') metti('mov', 'no', 'permesso negato');
+      }
+      addEventListener('deviceorientation', senti);
+      addEventListener('deviceorientationabsolute', senti);
+    } catch (e) { metti('mov', 'no', 'errore: ' + e.name); }
+    setTimeout(() => {
+      if (n > 5) metti('mov', 'ok', 'funzionano (' + n + ' letture, inclinazione ' + Math.round(ultimo.beta) + '°)');
+      else metti('mov', 'no', 'nessuna lettura: il browser li blocca oppure il telefono non li ha');
+      if (nb > 3) metti('bus', 'ok', 'funziona (sa dov\'è il nord)');
+      else if (n > 5) metti('bus', 'forse', 'sente le rotazioni ma non il nord');
+      else metti('bus', 'no', 'nessuna lettura');
+      q('b').textContent = 'Prova finita: manda la foto';
+    }, 6000);
+    // realta' aumentata vera (WebXR): pavimento, pareti, distanze
+    try {
+      if (!navigator.xr) metti('ra', 'no', 'questo browser non la offre');
+      else {
+        const ok = await navigator.xr.isSessionSupported('immersive-ar');
+        metti('ra', ok ? 'ok' : 'no', ok ? 'il telefono la supporta' : 'il telefono non la supporta (manca il servizio di Google per la realtà aumentata, o il modello non è compatibile)');
+      }
+    } catch (e) { metti('ra', 'no', 'errore: ' + e.name); }
+    // accelerometro per contare i passi
+    let nm = 0, picco = 0;
+    addEventListener('devicemotion', e => { const a = e.accelerationIncludingGravity; if (!a || a.x == null) return; nm++; picco = Math.max(picco, Math.abs(Math.hypot(a.x, a.y, a.z) - 9.81)); });
+    setTimeout(() => { if (nm > 20) metti('pas', 'ok', 'funziona (' + nm + ' letture, scossa massima ' + picco.toFixed(1) + ')'); else metti('pas', 'no', 'nessuna lettura'); }, 6000);
+    // fotocamera
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      q('v').srcObject = s; q('v').style.display = 'block';
+      const t = s.getVideoTracks()[0].getSettings();
+      metti('cam', 'ok', 'funziona (' + t.width + '×' + t.height + ')');
+    } catch (e) { metti('cam', 'no', 'non si accende: ' + e.name + (navigator.mediaDevices ? '' : ' (il browser non la offre)')); }
+    // posizione
+    if (!navigator.geolocation) metti('gps', 'no', 'il browser non la offre');
+    else navigator.geolocation.getCurrentPosition(
+      p => metti('gps', p.coords.accuracy <= 20 ? 'ok' : 'forse', 'funziona, precisione ' + Math.round(p.coords.accuracy) + ' metri'),
+      e => metti('gps', 'no', ['', 'permesso negato', 'posizione non disponibile', 'tempo scaduto'][e.code] || 'errore'),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  };
+</script>
+<script src="chrome.js"></script>
+</body>
+</html>

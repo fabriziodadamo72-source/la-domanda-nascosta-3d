@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Tu scegli · film a bivi (prova)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; touch-action: manipulation;
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; color: #fff;
+    -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  #palco { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    height: 100vh; height: 100dvh; container-type: size; aspect-ratio: 9 / 16; max-width: 100vw; overflow: hidden;
+    background: #000; }
+  @media (max-aspect-ratio: 9/16) { #palco { width: 100vw; height: auto; } }
+  video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0;
+    transition: opacity .14s linear; pointer-events: none; }
+  video.su { opacity: 1; }
+  #velo { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity .9s; pointer-events: none; }
+  #scia { position: absolute; top: 0; bottom: 0; width: 60%; left: 20%; opacity: 0; pointer-events: none;
+    background: radial-gradient(ellipse at center, rgba(255, 236, 170, .30), rgba(255, 236, 170, 0) 65%); }
+  #lampo { position: absolute; left: 0; right: 0; top: 30%; text-align: center; font-size: 9cqh; font-weight: 800;
+    letter-spacing: .08em; color: #fff; opacity: 0; pointer-events: none; text-shadow: 0 0 18px #000; }
+  #testo { position: absolute; left: 6%; right: 6%; bottom: 19%; text-align: center; font-size: 5.2cqh;
+    line-height: 1.16; font-weight: 600; text-shadow: 0 2px 14px #000, 0 0 3px #000; opacity: 0;
+    transition: opacity .45s; pointer-events: none; }
+  #testo.su { opacity: 1; }
+  #testo small { display: block; font-size: 2.6cqh; font-weight: 400; opacity: .85; margin-top: 1.2cqh; }
+  #scelte { position: absolute; left: 5%; right: 5%; bottom: 5.5%; display: flex; gap: 4%; align-items: center;
+    pointer-events: none; }
+  #scelte.su { pointer-events: auto; }
+  #scelte button { flex: 1; font: inherit; font-size: 3cqh; font-weight: 700; letter-spacing: .06em; color: #fff;
+    padding: 2.2cqh 0; border-radius: 1.6cqh; border: 2px solid rgba(255, 255, 255, .8);
+    background: rgba(0, 0, 0, .42); opacity: 0; transition: opacity .45s; }
+  #scelte button.su { opacity: 1; }
+  #scelte button.spinto { flex: 1.22; padding: 2.7cqh 0; font-size: 3.3cqh; border-color: #f2c230;
+    box-shadow: 0 0 2.4cqh #f2c230aa; animation: respira 1.3s ease-in-out infinite; }
+  @keyframes respira { 0%, 100% { box-shadow: 0 0 1.2cqh #f2c23066; } 50% { box-shadow: 0 0 3.2cqh #f2c230; } }
+  #scelte button:active { background: #f2c230; color: #000; border-color: #f2c230; }
+  #anello { position: absolute; border-radius: 50%; border: 3px solid #f2c230; box-shadow: 0 0 22px #f2c230aa;
+    opacity: 0; pointer-events: none; }
+  #anello.su { animation: pulsa 1.1s ease-in-out infinite; }
+  @keyframes pulsa { 0% { opacity: .25; transform: scale(1); } 50% { opacity: 1; transform: scale(1.12); }
+    100% { opacity: .25; transform: scale(1); } }
+  #inizio { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; text-align: center; background: #07080b; padding: 0 9%; }
+  #inizio h1 { font-size: 6.4cqh; margin: 0 0 1.5cqh; font-weight: 700; }
+  #inizio p { font-size: 2.5cqh; opacity: .8; margin: 0 0 5cqh; line-height: 1.4; }
+  .bott { font: inherit; font-size: 3cqh; font-weight: 700; color: #000; background: #f2c230; border: 0;
+    border-radius: 1.6cqh; padding: 2.2cqh 7cqh; }
+  .bott[disabled] { background: #333; color: #999; }
+  .pag { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center;
+    padding: 5cqh 6% 0; text-align: center; }
+  .pag .riga { font-size: 2.7cqh; line-height: 1.3; margin: .7cqh 0; opacity: 0; transition: opacity .7s; }
+  .pag .riga b { color: #f2c230; }
+  .pag .tit { font-size: 4.6cqh; font-weight: 700; margin: 2.6cqh 0 1.2cqh; }
+  .pag .grande { font-size: 4.3cqh; font-weight: 700; margin-top: 1.4cqh; white-space: nowrap; }
+  .pag canvas { width: 66%; margin: 1.6cqh 0 .6cqh; opacity: 0; transition: opacity .9s; }
+  .pag .mostra { display: flex; gap: 4%; width: 86%; align-items: center; margin: 1.2cqh 0; opacity: 0;
+    transition: opacity .7s; }
+  .pag .mostra span { flex: 1; font-size: 2.1cqh; font-weight: 700; letter-spacing: .05em; padding: 1.3cqh 0;
+    border-radius: 1.2cqh; border: 2px solid rgba(255, 255, 255, .6); }
+  .pag .mostra span.spinto { flex: 1.22; padding: 1.7cqh 0; border-color: #f2c230; box-shadow: 0 0 2cqh #f2c230aa; }
+  .pag .mostra span.tua { background: #f2c230; color: #000; }
+  .pag button { opacity: 0; transition: opacity .7s; margin-top: 2.6cqh; }
+  #ancora { font: inherit; font-size: 2.6cqh; font-weight: 700; color: #fff; background: transparent;
+    border: 2px solid #fff; border-radius: 1.4cqh; padding: 1.6cqh 4cqh; }
+  #firma { position: absolute; bottom: 3cqh; left: 0; right: 0; font-size: 2.6cqh; opacity: 0;
+    transition: opacity 1s; letter-spacing: .08em; }
+  #firma span { font-size: 1.35cqh; opacity: .6; letter-spacing: 0; }
+  #prova { position: absolute; top: 1.2cqh; left: 0; right: 0; text-align: center; font-size: 1.7cqh; opacity: .4;
+    pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="palco">
+  <video id="va" muted playsinline preload="auto"></video>
+  <video id="vb" muted playsinline preload="auto"></video>
+  <div id="scia"></div>
+  <div id="velo"></div>
+  <div id="lampo"></div>
+  <div id="anello"></div>
+  <div id="testo"></div>
+  <div id="scelte"><button id="s1"></button><button id="s2"></button></div>
+
+  <div class="pag" id="f1">
+    <div class="riga" id="r1"></div>
+    <div class="riga" id="r2"></div>
+    <div class="riga" id="r3"></div>
+    <div class="riga tit" id="q0">Ma hai scelto tu?</div>
+    <div class="riga" id="q1"></div>
+    <div class="mostra" id="m1"><span id="m1a">TESTA</span><span id="m1b">CROCE</span></div>
+    <div class="riga" id="q2"></div>
+    <div class="mostra" id="m2"><span id="m2a">← SINISTRA</span><span id="m2b">DESTRA →</span></div>
+    <div class="riga" id="q3"></div>
+    <button class="bott" id="avanti">E il finale?</button>
+  </div>
+
+  <div class="pag" id="f2">
+    <canvas id="schema" width="720" height="560"></canvas>
+    <div class="riga" id="r4">Quattro strade. <b>Un solo finale.</b></div>
+    <div class="riga" id="r5">La moneta è uscita come volevi.<br>Sarebbe uscita così comunque.</div>
+    <div class="riga grande" id="r6">Tu scegli. Non decidi.</div>
+    <div class="riga" id="r7"><b>E forse non scegli nemmeno.</b></div>
+    <button id="ancora">Rifallo: la spinta cambia</button>
+    <div id="firma">…ocho<br><span>foto della moneta: Mark Morgan (CC BY 2.0), Wiki LIC (CC BY-SA 4.0), Wikimedia Commons · scene generate</span></div>
+  </div>
+
+  <div id="prova">prova · film a bivi</div>
+  <div id="inizio">
+    <h1>Tu scegli</h1>
+    <p>Un film di un minuto.<br>Ogni tanto ti chiede qualcosa: tocca lo schermo per rispondere.<br>Meglio con l'audio acceso.</p>
+    <button class="bott" id="vai" disabled>Carico… 0%</button>
+  </div>
+</div>
+<audio id="musica" src="musica.m4a" loop preload="auto"></audio>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const NOMI = ["a_piazza", "b_palmo", "c_pollice", "d_testa", "d_croce", "f_testa", "f_croce", "g_sx", "g_dx",
+              "h_lancio", "z_cielo"];
+const SUONI = ["cade", "lancio", "gira", "piazza", "passi"];
+const URLV = {}, GREZZI = {}, BUF = {};
+const CX = 540 / 1080, CY = 1050 / 1920, RAG = 235 / 1080;          // la moneta ferma, come in prepara.py
+const S = { faccia: null, strada: null, toccata: false, attesa: 0, giri: 0, spinta: {} };
+window._f = S;
+const K = () => (window._svelto || 1);
+const pausa = ms => new Promise(r => setTimeout(r, ms * K()));
+
+/* ---------- caricamento: spezzoni e suoni in memoria, cosi' i passaggi non aspettano la rete ---------- */
+async function carica() {
+  let fatti = 0;
+  const tot = NOMI.length + SUONI.length;
+  const su = () => { fatti++; $("vai").textContent = "Carico… " + Math.round(100 * fatti / tot) + "%"; };
+  await Promise.all([
+    ...NOMI.map(async n => { URLV[n] = URL.createObjectURL(await (await fetch("v/" + n + ".mp4")).blob()); su(); }),
+    ...SUONI.map(async n => { try { const r = await fetch("s/" + n + ".m4a"); if (r.ok) GREZZI[n] = await r.arrayBuffer(); }
+      catch (e) {} su(); })
+  ]);
+  $("vai").disabled = false;
+  $("vai").textContent = "Inizia";
+}
+
+/* ---------- due lettori sovrapposti: il nuovo spezzone si mostra solo quando ha il primo fotogramma ---------- */
+let davanti = $("va"), dietro = $("vb");
+function mostra(nome, ripeti) {
+  return new Promise(fine => {
+    const v = dietro, vecchio = davanti;
+    v.loop = !!ripeti;
+    v.onended = null;
+    v.src = URLV[nome];
+    v.currentTime = 0;
+    const pronto = () => {
+      v.classList.add("su");
+      vecchio.classList.remove("su");
+      setTimeout(() => { try { vecchio.pause(); } catch (e) {} }, 160);
+      davanti = v; dietro = vecchio;
+      if (ripeti) fine(); else v.onended = () => fine();
+    };
+    v.onplaying = () => { v.onplaying = null; pronto(); };
+    v.play().catch(() => { v.onplaying = null; pronto(); });
+  });
+}
+
+/* ---------- suoni ---------- */
+let AC = null, fondo = null;
+function nota(f, dur, vol, tipo, quando) {
+  if (!AC) return;
+  const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + (quando || 0);
+  o.type = tipo || "sine"; o.frequency.value = f;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.006);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(AC.destination); o.start(t); o.stop(t + dur + 0.05);
+}
+const tic = () => nota(880, 0.09, 0.10, "triangle");
+const tin = q => { nota(2637, 0.9, 0.10, "sine", q); nota(3951, 0.6, 0.05, "sine", q); };
+const scala = () => [523, 659, 784, 1047].forEach((f, i) => nota(f, 0.5, 0.10, "triangle", i * 0.11));
+function suona(nome, vol, dopo, ripeti) {
+  if (!AC) return null;
+  if (!BUF[nome]) { if (nome !== "piazza" && nome !== "passi") tin(dopo || 0); return null; }
+  const s = AC.createBufferSource(), g = AC.createGain();
+  s.buffer = BUF[nome]; s.loop = !!ripeti; g.gain.value = vol;
+  s.connect(g).connect(AC.destination); s.start(AC.currentTime + (dopo || 0) * K());
+  return g;
+}
+async function decodifica() {
+  for (const n of Object.keys(GREZZI)) { try { BUF[n] = await AC.decodeAudioData(GREZZI[n].slice(0)); } catch (e) {} }
+}
+
+/* ---------- scritte, lampi, scelte ---------- */
+function scrivi(t, piccolo) {
+  const e = $("testo");
+  e.classList.remove("su");
+  return new Promise(r => setTimeout(() => {
+    e.innerHTML = t + (piccolo ? "<small>" + piccolo + "</small>" : "");
+    if (t) e.classList.add("su");
+    r();
+  }, t ? 260 : 0));
+}
+function lampo(parola) {                       /* la parola passa sullo schermo per circa un decimo di secondo */
+  const e = $("lampo");
+  e.textContent = parola; e.style.opacity = .55;
+  S.lampi = (S.lampi || 0) + 1;
+  setTimeout(() => { e.style.opacity = 0; }, 110);
+}
+function scia(verso) {                         /* una luce attraversa la scena verso sinistra (-1) o destra (+1) */
+  $("scia").animate([{ transform: "translateX(" + (-verso * 70) + "%)", opacity: 0 }, { opacity: .9, offset: .5 },
+    { transform: "translateX(" + (verso * 70) + "%)", opacity: 0 }], { duration: 1500, easing: "ease-in-out" });
+}
+function scegli(a, b, spinto) {
+  return new Promise(r => {
+    const t0 = performance.now(), b1 = $("s1"), b2 = $("s2");
+    b1.textContent = a[1]; b2.textContent = b[1];
+    b1.className = a[0] === spinto ? "spinto" : ""; b2.className = b[0] === spinto ? "spinto" : "";
+    const primo = a[0] === spinto ? b1 : b2, secondo = a[0] === spinto ? b2 : b1;
+    $("scelte").classList.add("su");
+    primo.classList.add("su");
+    setTimeout(() => secondo.classList.add("su"), 800 * K());        /* il bottone spinto compare per primo */
+    const fatto = v => () => { $("scelte").classList.remove("su"); b1.classList.remove("su"); b2.classList.remove("su");
+      tic(); r([v, (performance.now() - t0) / 1000]); };
+    b1.onclick = fatto(a[0]); b2.onclick = fatto(b[0]);
+  });
+}
+function toccaMoneta(massimo) {
+  return new Promise(r => {
+    const p = $("palco").getBoundingClientRect(), an = $("anello");
+    const d = RAG * p.width * 2.5;
+    an.style.width = an.style.height = d + "px";
+    an.style.left = (CX * p.width - d / 2) + "px"; an.style.top = (CY * p.height - d / 2) + "px";
+    an.classList.add("su");
+    const t0 = performance.now();
+    let chiuso = false;
+    const fine = toccata => { if (chiuso) return; chiuso = true; an.classList.remove("su");
+      window.removeEventListener("pointerdown", giu); clearTimeout(tm); r([toccata, (performance.now() - t0) / 1000]); };
+    const giu = ev => {
+      const q = $("palco").getBoundingClientRect();
+      const dx = ev.clientX - q.left - CX * q.width, dy = ev.clientY - q.top - CY * q.height;
+      if (Math.hypot(dx, dy) < RAG * q.width * 1.7) fine(true);
+    };
+    window.addEventListener("pointerdown", giu);
+    const tm = setTimeout(() => fine(false), massimo * K());
+    window._tocca = () => fine(true);
+  });
+}
+
+/* ---------- lo schema del trucco ---------- */
+function schema(k) {
+  const c = $("schema"), x = c.getContext("2d"), W = c.width, H = c.height;
+  x.clearRect(0, 0, W, H);
+  x.lineCap = "round"; x.textAlign = "center"; x.font = "600 26px Segoe UI, system-ui, sans-serif";
+  const A = [W / 2, 50], T = [W * 0.27, 190], C = [W * 0.73, 190];
+  const P = [[W * 0.12, 350], [W * 0.40, 350], [W * 0.60, 350], [W * 0.88, 350]], Z = [W / 2, 500];
+  const strade = [["testa", "sx", T, P[0]], ["testa", "dx", T, P[1]], ["croce", "sx", C, P[2]], ["croce", "dx", C, P[3]]];
+  const tratto = (a, b, q, col, sp) => { if (q <= 0) return; x.strokeStyle = col; x.lineWidth = sp; x.beginPath();
+    x.moveTo(a[0], a[1]); x.lineTo(a[0] + (b[0] - a[0]) * Math.min(q, 1), a[1] + (b[1] - a[1]) * Math.min(q, 1)); x.stroke(); };
+  for (const passata of [0, 1]) for (const [f, s, m, p] of strade) {
+    const mia = f === S.faccia && s === S.strada;
+    if (mia !== !!passata) continue;
+    const col = mia ? "#f2c230" : "rgba(255,255,255,.42)", sp = mia ? 7 : 3;
+    tratto(A, m, k * 3, col, sp); tratto(m, p, k * 3 - 1, col, sp); tratto(p, Z, k * 3 - 2, col, sp);
+  }
+  const punto = (p, t, su, acceso) => { x.fillStyle = acceso ? "#f2c230" : "#fff"; x.beginPath();
+    x.arc(p[0], p[1], acceso ? 11 : 8, 0, 7); x.fill(); x.fillStyle = "#fff"; x.fillText(t, p[0], p[1] + (su ? -22 : 40)); };
+  punto(A, "la moneta", true, true);
+  if (k > 0.3) { punto(T, "testa", true, S.faccia === "testa"); punto(C, "croce", true, S.faccia === "croce"); }
+  if (k > 0.62) P.forEach((p, i) => punto(p, i % 2 ? "destra" : "sinistra", false,
+    strade[i][0] === S.faccia && strade[i][1] === S.strada));
+  if (k > 0.95) { x.font = "700 30px Segoe UI, system-ui, sans-serif"; punto(Z, "questa scena", false, true); }
+}
+function disegnaSchema() {
+  return new Promise(r => { const t0 = performance.now(), dur = 3200 * K();
+    const passo = () => { const k = Math.min((performance.now() - t0) / dur, 1); schema(k);
+      if (k < 1) requestAnimationFrame(passo); else r(); };
+    passo(); });
+}
+
+/* ---------- il film ---------- */
+const NOME = { testa: "testa", croce: "croce", sx: "sinistra", dx: "destra" };
+const IDS = ["r1", "r2", "r3", "q0", "q1", "m1", "q2", "m2", "q3", "avanti", "r4", "r5", "r6", "r7", "schema", "ancora", "firma"];
+async function film() {
+  S.giri++; S.finito = false; S.pagina = 0; S.lampi = 0;
+  S.spinta = { faccia: Math.random() < .5 ? "testa" : "croce", strada: Math.random() < .5 ? "sx" : "dx" };
+  if (window._spinta) S.spinta = window._spinta;
+  $("f1").style.display = $("f2").style.display = "none"; $("velo").style.opacity = 0;
+  for (const id of IDS) $(id).style.opacity = 0;
+  if (fondo) fondo.gain.value = 0.22;
+
+  /* la piazza: la parola spinta passa due volte, per un decimo di secondo */
+  const p1 = mostra("a_piazza");
+  await pausa(700); await scrivi("Una piazza.");
+  await pausa(900); lampo(NOME[S.spinta.faccia].toUpperCase());
+  await pausa(1100); await scrivi("Una moneta.");
+  await pausa(900); lampo(NOME[S.spinta.faccia].toUpperCase());
+  await p1;
+
+  await mostra("b_palmo", true);
+  await scrivi("Scegli.");
+  let r = await scegli(["testa", "TESTA"], ["croce", "CROCE"], S.spinta.faccia);
+  S.faccia = r[0];
+  await scrivi("Hai scelto " + NOME[S.faccia] + ".");
+  suona("lancio", 0.9, window._tl === undefined ? 0.45 : window._tl);
+  await mostra("c_pollice");
+  scrivi("");
+  const cade = mostra("d_" + S.faccia);
+  suona("cade", 1.0, window._tc === undefined ? 2.45 : window._tc);
+  await cade;
+  await scrivi("È uscita " + NOME[S.faccia] + ".");
+  await pausa(1700);
+
+  await scrivi("Tocca la moneta.");
+  r = await toccaMoneta(7000);
+  S.toccata = r[0]; S.attesa = r[1];
+  await scrivi(S.toccata ? "" : "Non l'hai toccata. Si gira lo stesso.");
+  suona("gira", 0.9, window._tg === undefined ? 0.15 : window._tg);
+  await mostra("f_" + S.faccia);
+  await scrivi("L'altra faccia c'era già.");
+  await pausa(2100);
+
+  await mostra("a_piazza", true);
+  await scrivi("Due strade.");
+  await pausa(350); scia(S.spinta.strada === "sx" ? -1 : 1);
+  r = await scegli(["sx", "← SINISTRA"], ["dx", "DESTRA →"], S.spinta.strada);
+  S.strada = r[0];
+  await scrivi("Vai a " + NOME[S.strada] + ".");
+  suona("passi", 0.7, 0.1);
+  await mostra("g_" + S.strada);
+  const p2 = mostra("h_lancio");
+  await scrivi("Alla fontana", "qualcuno sta già lanciando.");
+  await pausa(2600); suona("lancio", 0.6, 0);
+  await scrivi("La stessa moneta.");
+  await p2;
+
+  /* finale, prima pagina: le scelte e la spinta */
+  await scrivi("");
+  await mostra("z_cielo", true);
+  $("velo").style.opacity = 0.66;
+  if (fondo) fondo.gain.value = 0.05;
+  const sf = NOME[S.spinta.faccia], ss = NOME[S.spinta.strada];
+  $("r1").innerHTML = "Hai scelto <b>" + NOME[S.faccia] + "</b>.";
+  $("r2").innerHTML = "Hai scelto la strada di <b>" + NOME[S.strada] + "</b>.";
+  $("r3").innerHTML = S.toccata
+    ? "Hai toccato la moneta dopo <b>" + S.attesa.toFixed(1).replace(".", ",") + " secondi</b>."
+    : "La moneta <b>non l'hai toccata</b>. Si è girata lo stesso.";
+  $("q1").innerHTML = "Prima che scegliessi, la parola <b>" + sf.toUpperCase() + "</b> è passata due volte sullo schermo, "
+    + "per un decimo di secondo. E il bottone <b>" + sf.toUpperCase() + "</b> è comparso per primo, più grande e acceso.";
+  $("q2").innerHTML = "Poi una luce ha attraversato la piazza verso <b>" + ss + "</b>, e il bottone <b>"
+    + ss.toUpperCase() + "</b> è comparso per primo.";
+  const segna = (ia, ib, va, vb, spinto, tua) => {
+    $(ia).className = (va === spinto ? "spinto " : "") + (va === tua ? "tua" : "");
+    $(ib).className = (vb === spinto ? "spinto " : "") + (vb === tua ? "tua" : ""); };
+  segna("m1a", "m1b", "testa", "croce", S.spinta.faccia, S.faccia);
+  segna("m2a", "m2b", "sx", "dx", S.spinta.strada, S.strada);
+  S.seguite = (S.faccia === S.spinta.faccia ? 1 : 0) + (S.strada === S.spinta.strada ? 1 : 0);
+  $("q3").innerHTML = S.seguite === 2 ? "Hai fatto quello che ti suggerivo: <b>due volte su due</b>."
+    : S.seguite === 1 ? "Hai seguito la spinta <b>una volta su due</b>. L'altra volta hai fatto il contrario."
+    : "Hai fatto il contrario della spinta, <b>due volte su due</b>. Anche andare contro è rispondere a una spinta.";
+  $("f1").style.display = "flex";
+  for (const id of ["r1", "r2", "r3"]) { await pausa(800); $(id).style.opacity = 1; tic(); }
+  await pausa(1500); $("q0").style.opacity = 1; scala();
+  await pausa(1500); $("q1").style.opacity = 1; await pausa(1200); $("m1").style.opacity = 1;
+  await pausa(2600); $("q2").style.opacity = 1; await pausa(1200); $("m2").style.opacity = 1;
+  await pausa(2600); $("q3").style.opacity = 1; tic();
+  await pausa(1500); $("avanti").style.opacity = 1;
+  S.pagina = 1;
+  await new Promise(r => { $("avanti").onclick = () => { tic(); r(); }; });
+
+  /* seconda pagina: le quattro strade e il finale unico */
+  $("f1").style.display = "none"; $("f2").style.display = "flex";
+  schema(0);
+  $("schema").style.opacity = 1;
+  await disegnaSchema();
+  await pausa(400); $("r4").style.opacity = 1;
+  await pausa(2000); $("r5").style.opacity = 1;
+  await pausa(2600); $("r6").style.opacity = 1; scala();
+  await pausa(1900); $("r7").style.opacity = 1;
+  await pausa(1800); $("ancora").style.opacity = 1; $("firma").style.opacity = .8;
+  S.finito = true;
+}
+
+$("vai").onclick = async () => {
+  try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+  const m = $("musica"); m.volume = 0.30; m.play().catch(() => {});
+  $("inizio").style.display = "none";
+  if (AC) { await decodifica(); fondo = suona("piazza", 0.22, 0, true); }
+  film();
+};
+$("ancora").onclick = () => film();
+carica();
+</script>
+</body>
+</html>

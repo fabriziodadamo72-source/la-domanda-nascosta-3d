@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>ocho · prova</title>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+<script src="chrome.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #12151c; color: #f2f2f2; font-family: system-ui, "Segoe UI", Roboto, sans-serif; user-select: none; }
+  canvas { position: fixed; inset: 0; }
+  #cam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; display: none; }
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  #quanti { position: absolute; left: 12px; top: 12px; font-weight: 700; font-size: 1.1rem; text-shadow: 0 1px 4px #000; }
+  #dove { position: absolute; left: 0; right: 0; bottom: 26px; text-align: center; font-weight: 700; font-size: 1.05rem; text-shadow: 0 1px 4px #000; padding: 0 16px; }
+  #fr { position: absolute; left: 50%; top: 50%; width: 0; height: 0; display: none; }
+  #fr i { position: absolute; left: 90px; top: -20px; border-left: 36px solid #7dff8a; border-top: 20px solid transparent; border-bottom: 20px solid transparent; filter: drop-shadow(0 0 6px #000); }
+  #lampo { position: absolute; inset: 0; background: #7dff8a; opacity: 0; }
+  #entra { position: fixed; inset: 0; border: 0; background: #12151c; color: #f2f2f2; font: 700 1.5rem system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; z-index: 5; }
+  #entra b { background: #7dff8a; color: #0d1f10; padding: 18px 34px; border-radius: 999px; font-size: 1.6rem; }
+  #entra small { font-size: .95rem; font-weight: 400; opacity: .8; max-width: 18rem; text-align: center; line-height: 1.35; }
+  #err { color: #ff9a8a; font-size: .95rem; font-weight: 400; max-width: 18rem; text-align: center; }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted></video>
+<div id="hud">
+  <div id="quanti"></div>
+  <div id="fr"><i></i></div>
+  <div id="dove"></div>
+  <div id="lampo"></div>
+</div>
+<button id="entra"><b>Entra</b><small id="spiega">Tocca, consenti la fotocamera e guardati intorno. Tocca lo schermo per far saltare l'alieno: lo vedono tutti.</small><span id="err"></span></button>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { FontLoader } from 'three/addons/loaders/FontLoader.js';
+import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const $ = id => document.getElementById(id), PAR = new URLSearchParams(location.search);
+const STANZA = PAR.get('stanza') || 'tutti', ALT_PAV = 1.25, DIST = 1.5;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local');
+document.body.insertBefore(renderer.domElement, $('hud'));
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.02, 60);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.3));
+const sole = new THREE.DirectionalLight(0xffffff, 1.6); sole.position.set(1, 3, 2); scene.add(sole);
+addEventListener('resize', () => { if (renderer.xr.isPresenting) return; camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+// ---------- l'oggetto: testa dell'alieno e scritta «ocho» ----------
+const ogg = new THREE.Group(), corpo = new THREE.Group(); ogg.add(corpo); ogg.visible = false; scene.add(ogg);
+{
+  const R = 0.2, geo = new THREE.SphereGeometry(R, 64, 48), p = geo.attributes.position;       // testa a goccia: larga e tonda sopra, a punta sotto
+  for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (y < 0) { const t = -y / R, k = 1 - 0.8 * Math.pow(t, 1.7); p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); p.setY(i, y * 1.22); } else p.setY(i, y * 0.92); }
+  geo.computeVertexNormals();
+  const verde = new THREE.MeshPhysicalMaterial({ color: 0x6f9f58, roughness: 0.38, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.15 });
+  const testa = new THREE.Mesh(geo, verde); testa.scale.set(1.12, 1, 0.62); corpo.add(testa);
+  const nero = new THREE.MeshPhysicalMaterial({ color: 0x05070b, roughness: 0.04, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.03 });
+  const luce = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false });
+  for (const s of [-1, 1]) {
+    const e = new THREE.Group(); e.position.set(s * 0.09, 0.008, 0.1); e.rotation.set(-0.05, s * 0.42, s * 0.42); corpo.add(e);
+    const o = new THREE.Mesh(new THREE.SphereGeometry(0.06, 36, 24), nero); o.scale.set(1.4, 1.05, 0.3); e.add(o);
+    const bordo = new THREE.Mesh(new THREE.SphereGeometry(0.06, 36, 24), new THREE.MeshBasicMaterial({ color: 0xc9efc0 })); bordo.scale.set(1.47, 1.12, 0.22); bordo.position.z = -0.004; e.add(bordo);
+    const r = new THREE.Mesh(new THREE.SphereGeometry(0.03, 24, 16), luce); r.scale.set(1.5, 0.7, 0.15); r.position.set(-s * 0.012, 0.022, 0.0165); e.add(r);
+  }
+  const bocca = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.0105, 12, 40, Math.PI * 0.5), nero); bocca.rotation.z = Math.PI * 1.25; bocca.position.set(0, -0.04, 0.071); bocca.rotation.x = 0.12; corpo.add(bocca);
+  for (const s of [-1, 1]) { const c = new THREE.Mesh(new THREE.SphereGeometry(0.0105, 12, 10), nero); c.position.set(s * 0.081, -0.121, 0.073); corpo.add(c); }
+  const amano = corpo.children.slice();                     // la testa fatta a mano resta finche' non arriva il modello vero
+  new GLTFLoader().load('ar/alieno.glb', g => { const m = g.scene, b = new THREE.Box3().setFromObject(m), d = b.getSize(new THREE.Vector3()), k = 0.44 / d.y;
+    m.scale.setScalar(k); b.getCenter(d); m.position.set(-d.x * k, -d.y * k - 0.02, -d.z * k); m.traverse(x => { if (x.isMesh && x.material) { x.material.normalMap = null; x.material.color.multiplyScalar(0.72); x.material.envMapIntensity = 0.6; x.material.needsUpdate = true; } });
+    for (const x of amano) corpo.remove(x); corpo.add(m); }, undefined, () => {});
+  new FontLoader().load('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/fonts/helvetiker_bold.typeface.json', f => {
+    const g = new TextGeometry('ocho', { font: f, size: 0.11, depth: 0.035, curveSegments: 8, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.004, bevelSegments: 2 });
+    g.computeBoundingBox(); g.translate(-(g.boundingBox.max.x + g.boundingBox.min.x) / 2, 0, -0.017);
+    const t = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xffd34d, metalness: 0.9, roughness: 0.25 })); t.position.y = -0.43; corpo.add(t);
+  });
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(.4, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  const al = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0x7dff8a, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false })); al.scale.setScalar(0.9); al.position.y = -0.1; ogg.add(al);
+  const om = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex, color: 0, transparent: true, opacity: 0.55, depthWrite: false })); om.rotation.x = -Math.PI / 2; ogg.add(om); ogg.userData.ombra = om;
+}
+
+// ---------- ologramma (test.html?olo=1): un proiettore a terra e un video vero sospeso nel fascio ----------
+const OLO = PAR.has('olo'); let oloVideo = null, oloMat = null, oloFascio = null;
+if (OLO) {
+  corpo.visible = false; ogg.children.forEach(x => { if (x !== corpo) x.visible = false; });
+  oloVideo = document.createElement('video'); oloVideo.src = PAR.get('video') || 'media/olo.mp4'; oloVideo.loop = true; oloVideo.muted = true; oloVideo.playsInline = true; oloVideo.crossOrigin = 'anonymous';
+  const vt = new THREE.VideoTexture(oloVideo); vt.colorSpace = THREE.SRGBColorSpace;
+  oloMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { map: { value: vt }, t: { value: 0 }, acc: { value: 0 } },
+    vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D map; uniform float t, acc; varying vec2 u;
+      void main(){ float sale = 0.004 * sin(u.y * 90.0 + t * 7.0); vec3 c = texture2D(map, vec2(u.x + sale, u.y)).rgb;
+        c = mix(c, vec3(dot(c, vec3(.3, .6, .1))) * vec3(.45, 1., .95), .45) * 1.35;                 // tinta azzurra da ologramma
+        float righe = .78 + .22 * sin(u.y * 520. - t * 9.);  float sfarfallio = .93 + .07 * sin(t * 37.) * sin(t * 13.);
+        float bordo = smoothstep(0., .06, u.x) * smoothstep(1., .94, u.x) * smoothstep(0., .05, u.y) * smoothstep(1., .95, u.y);
+        float sale2 = step(u.y, acc * 1.05);                                                          // all'accensione sale dal basso
+        gl_FragColor = vec4(c * righe * sfarfallio + vec3(.02, .10, .12), bordo * sale2 * .95); }` });
+  const sch = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 1.1), oloMat); sch.position.y = 0.05; ogg.add(sch); ogg.userData.schermo = sch;
+  const fg = new THREE.CylinderGeometry(0.36, 0.07, 1, 40, 1, true);                               // il fascio: stretto a terra, largo in alto
+  oloFascio = new THREE.Mesh(fg, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { t: { value: 0 } },
+    vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform float t; varying vec2 u; void main(){ float a = (1. - u.y) * (1. - u.y) * (.5 + .12 * sin(u.x * 60. + t * 2.)) ; gl_FragColor = vec4(.3, .95, 1., a * .55); }' }));
+  ogg.add(oloFascio);
+  const disco = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.03, 32), new THREE.MeshStandardMaterial({ color: 0x1b2026, metalness: 0.9, roughness: 0.3 })); ogg.add(disco); ogg.userData.disco = disco;
+  const lente = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.034, 32), new THREE.MeshBasicMaterial({ color: 0x7ff6ff })); disco.add(lente);
+}
+
+// ---------- chi c'e' e i salti: uguali per tutti ----------
+const ID = Math.random().toString(36).slice(2, 10), BASE = 'ladomandanascosta/test/v1/' + STANZA + '/';
+let RETE = null, visti = {}, salto = -9, lampo = 0;
+function collega() {
+  if (!window.mqtt) return;
+  RETE = mqtt.connect('wss://broker.emqx.io:8084/mqtt', { clientId: 'ocho_' + ID, will: { topic: BASE + 'p/' + ID, payload: '0' } });
+  RETE.on('connect', () => { RETE.subscribe(BASE + '#'); batti(); });
+  RETE.on('message', (t, m) => {
+    const k = t.slice(BASE.length), v = m.toString();
+    if (k.startsWith('p/')) { const id = k.slice(2); if (v === '0') delete visti[id]; else visti[id] = Date.now(); }
+    else if (k === 'salto') faiSalto();
+  });
+  setInterval(batti, 2000);
+  setInterval(() => { if (!RETE || !RETE.connected || !attivo) return; const c = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera, e = c.matrixWorld.elements, r = v => +v.toFixed(2);   // diario: che cosa sta succedendo, per chi controlla dal PC
+    RETE.publish('ladomandanascosta/diario/v1/' + ID, JSON.stringify({ chi: 'prova' + (OLO ? ' ologramma' : ' ocho'), come, posato, io: [r(e[12]), r(e[13]), r(e[14])], guardo: [r(-e[8]), r(-e[9]), r(-e[10])], ogg: [r(ogg.position.x), r(ogg.position.y), r(ogg.position.z)], d: r(Math.hypot(ogg.position.x - e[12], ogg.position.z - e[14])), sensori: nGiri, video: oloVideo ? r(oloVideo.currentTime) : null })); }, 2000);
+}
+function batti() { if (RETE && RETE.connected) RETE.publish(BASE + 'p/' + ID, '1'); visti[ID] = Date.now();
+  for (const id in visti) if (Date.now() - visti[id] > 7000) delete visti[id];
+  const n = Object.keys(visti).length; $('quanti').textContent = n > 1 ? 'Siete in ' + n : 'Per ora ci sei solo tu'; }
+function faiSalto() { salto = performance.now() / 1000; lampo = 1; try { navigator.vibrate && navigator.vibrate(60); } catch (e) {} }
+addEventListener('pointerdown', () => { if (!attivo) return; if (RETE && RETE.connected) RETE.publish(BASE + 'salto', ID + Date.now()); else faiSalto(); });
+
+// ---------- ingresso: realta' aumentata vera se c'e', altrimenti fotocamera e sensori, sul computer vista finta ----------
+let attivo = false, posato = false, tAvvio = 0, sim = false, come = 'finta', nGiri = 0;
+const eul = new THREE.Euler(), q = new THREE.Quaternion(), qGiu = new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2), qS = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1);
+async function sensori() {
+  const flusso = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+  $('cam').srcObject = flusso; $('cam').style.display = 'block'; await $('cam').play();
+  if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) { try { await DeviceOrientationEvent.requestPermission(); } catch (e) {} }
+  let ass = false;
+  const gira = e => { if (e.alpha == null) return; if (e.type === 'deviceorientationabsolute') ass = true; else if (ass) return;
+    nGiri++; const r = Math.PI / 180; eul.set(e.beta * r, e.alpha * r, -e.gamma * r, 'YXZ');
+    q.setFromEuler(eul).multiply(qGiu).multiply(qS.setFromAxisAngle(Z, -(screen.orientation && screen.orientation.angle || 0) * r)); camera.quaternion.slerp(q, 0.35); };
+  addEventListener('deviceorientationabsolute', gira); addEventListener('deviceorientation', gira);
+}
+$('entra').onclick = async () => {
+  $('err').textContent = '';
+  let ok = false;
+  if (!PAR.has('sensori') && navigator.xr && await navigator.xr.isSessionSupported('immersive-ar').catch(() => false)) {
+    try { const s = await navigator.xr.requestSession('immersive-ar', { optionalFeatures: ['dom-overlay'], domOverlay: { root: $('hud') } }); await renderer.xr.setSession(s); ok = true; come = 'AR';
+      s.addEventListener('end', () => location.reload()); } catch (e) {}
+  }
+  if (!ok && navigator.maxTouchPoints > 0 && /android|iphone|ipad/i.test(navigator.userAgent)) {
+    come = 'sensori'; try { await sensori(); } catch (e) { $('err').textContent = 'La fotocamera non si è accesa: consenti il permesso e tocca di nuovo.'; return; }
+  } else if (!ok) {                                       // computer: si guarda trascinando
+    sim = true; let giu = null, ax = 0, ay = 0;
+    addEventListener('pointerdown', e => giu = [e.clientX, e.clientY]); addEventListener('pointerup', () => giu = null);
+    addEventListener('pointermove', e => { if (!giu) return; ay += (e.clientX - giu[0]) * 0.005; ax += (e.clientY - giu[1]) * 0.005; giu = [e.clientX, e.clientY]; camera.rotation.set(Math.max(-1.4, Math.min(1.4, ax)), ay, 0, 'YXZ'); });
+  }
+  if (oloVideo) oloVideo.play().catch(() => {});
+  $('entra').style.display = 'none'; collega(); batti(); tAvvio = performance.now(); attivo = true;
+};
+
+// ---------- ciclo ----------
+const P = new THREE.Vector3(), V = new THREE.Vector3(), F = new THREE.Vector3(), INV = new THREE.Matrix4(), base = new THREE.Vector3();
+function occhio() { return renderer.xr.isPresenting ? renderer.xr.getCamera() : camera; }
+renderer.setAnimationLoop(ms => {
+  renderer.render(scene, camera);
+  if (!attivo) return;
+  const t = ms / 1000, cam = occhio(); cam.updateMatrixWorld(); P.setFromMatrixPosition(cam.matrixWorld);
+  if (!posato && performance.now() - tAvvio > (sim ? 100 : 1500)) {       // dopo un attimo lo posa davanti a te, un metro e mezzo piu' in la'
+    const e = cam.matrixWorld.elements; F.set(-e[8], 0, -e[10]); if (F.length() < 0.2) F.set(0, 0, -1); F.normalize();
+    base.copy(P).addScaledVector(F, OLO ? 2.2 : DIST); base.y = P.y - 0.05; ogg.userData.pav = P.y - ALT_PAV; posato = true; ogg.visible = true;
+  }
+  if (!posato) { $('dove').textContent = 'Tieni il telefono dritto davanti a te…'; return; }
+  if (OLO) {                                                 // l'ologramma sta fermo: proiettore a terra, schermo girato verso di te
+    const pav = ogg.userData.pav, yc = base.y - 0.05; if (!ogg.userData.t0) { ogg.userData.t0 = t; ogg.rotation.y = Math.atan2(P.x - base.x, P.z - base.z); } const acc = Math.min(1, (t - ogg.userData.t0) / 1.6);
+    ogg.position.set(base.x, yc, base.z);
+    const sch = ogg.userData.schermo, giu = pav - yc; ogg.userData.disco.position.y = giu + 0.015;
+    const alto = (sch.position.y + 0.55) - giu; oloFascio.scale.set(1, alto, 1); oloFascio.position.y = giu + alto / 2;
+    oloMat.uniforms.t.value = t; oloMat.uniforms.acc.value = acc; oloFascio.material.uniforms.t.value = t;
+    if (t - salto < 0.5) oloMat.uniforms.acc.value = (t - salto) / 0.5;                              // al tocco si riaccende, per tutti
+    INV.copy(cam.matrixWorld).invert(); V.copy(ogg.position).applyMatrix4(INV);
+    const vis = V.z < 0 && Math.abs(V.x / V.z) < 0.35 && Math.abs(V.y / V.z) < 0.7;
+    $('fr').style.display = vis ? 'none' : 'block'; if (!vis) $('fr').style.transform = 'rotate(' + (Math.atan2(-V.y, V.x) * 180 / Math.PI).toFixed(0) + 'deg)';
+    $('dove').textContent = vis ? 'Ologramma a ' + ogg.position.distanceTo(P).toFixed(1).replace('.', ',') + ' m · cammina per guardarlo da vicino' : 'Girati: segui la freccia';
+    if (lampo > 0) { lampo -= 0.04; $('lampo').style.opacity = Math.max(0, lampo * 0.35); }
+    return;
+  }
+  const ds = t - salto, su = ds < 0.9 ? Math.sin(ds / 0.9 * Math.PI) * 0.45 : 0;
+  ogg.position.set(base.x, base.y + 0.04 * Math.sin(t * 1.6) + su, base.z);
+  corpo.rotation.y = Math.atan2(P.x - base.x, P.z - base.z) + 0.35 * Math.sin(t * 0.9) + (ds < 0.9 ? ds / 0.9 * Math.PI * 2 : 0);   // guarda verso di te, dondola, e nel salto fa un giro
+  corpo.rotation.z = 0.08 * Math.sin(t * 1.3);
+  const alto = ogg.position.y - 0.5 - ogg.userData.pav, om = ogg.userData.ombra; om.position.y = ogg.userData.pav - ogg.position.y; om.scale.setScalar(0.5 + 0.2 * Math.max(0, alto)); om.material.opacity = 0.55 / (1 + 0.6 * Math.max(0, alto));
+  INV.copy(cam.matrixWorld).invert(); V.copy(ogg.position).applyMatrix4(INV);
+  const d = ogg.position.distanceTo(P), inVista = V.z < 0 && Math.abs(V.x / V.z) < 0.35 && Math.abs(V.y / V.z) < 0.6;
+  $('fr').style.display = inVista ? 'none' : 'block'; if (!inVista) $('fr').style.transform = 'rotate(' + (Math.atan2(-V.y, V.x) * 180 / Math.PI).toFixed(0) + 'deg)';
+  $('dove').textContent = inVista ? 'ocho è a ' + d.toFixed(1).replace('.', ',') + ' m · tocca lo schermo' : 'Girati: segui la freccia';
+  if (lampo > 0) { lampo -= 0.04; $('lampo').style.opacity = Math.max(0, lampo * 0.35); }
+});
+if (OLO) $('spiega').textContent = 'Tocca, consenti la fotocamera e guardati intorno: davanti a te si accende un ologramma.';
+window._t = { camera, ogg, corpo, faiSalto, get visti() { return visti; } };
+</script>
+</body>
+</html>

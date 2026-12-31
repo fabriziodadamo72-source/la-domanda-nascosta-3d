@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Prendila con la mano</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1016; color: #f2f2f2;
+    font-family: system-ui, "Segoe UI", Roboto, sans-serif; touch-action: none; user-select: none; }
+  #cam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #0d1016; }
+  #cam.specchio { transform: scaleX(-1); }
+  #c { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #alto { position: fixed; left: 0; right: 0; top: 0; padding: 10px 14px 20px; background: linear-gradient(#000b, #0000);
+    text-shadow: 0 1px 3px #000; pointer-events: none; }
+  #punti { font-size: 1.25rem; font-weight: 700; color: #ffd34d; }
+  #gira { position: fixed; right: 12px; bottom: 16px; padding: 12px 16px; border: 0; border-radius: 999px; background: #000a; color: #fff; font-size: .95rem; font-weight: 700; display: none; }
+  #menu { position: fixed; inset: 0; background: #0d1016f5; display: flex; flex-direction: column; justify-content: center; padding: 24px; gap: 12px; }
+  #menu h1 { margin: 0; font-size: 1.7rem; text-wrap: balance; }
+  #menu p { margin: 0; color: #b9c0cc; line-height: 1.45; }
+  #vai { padding: 17px; font-size: 1.15rem; font-weight: 700; border: 0; border-radius: 16px; background: #ffd34d; color: #1a1a1a; margin-top: 6px; }
+  #err { color: #ff8a8a; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="c"></canvas>
+<div id="alto"><div id="stato"></div><div id="punti"></div></div>
+<button id="gira">Cambia fotocamera</button>
+<div id="menu">
+  <h1>Prendila con la mano</h1>
+  <p>Una prova: la fotocamera riconosce le tue mani. Sullo schermo ci sono cinque monete.</p>
+  <p><b>Per prenderne una</b>: porta la mano sulla moneta e chiudi pollice e indice, come per pizzicarla. Tienila stretta, portala nella sacca in basso e apri le dita.</p>
+  <p><b>Con due mani insieme</b> si accendono i fili di luce fra le dita.</p>
+  <button id="vai">Accendi la fotocamera</button>
+  <div id="err"></div>
+</div>
+<script type="module">
+import { HandLandmarker, FilesetResolver } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+const $ = id => document.getElementById(id);
+const cam = $('cam'), cv = $('c'), g = cv.getContext('2d');
+const PAR = new URLSearchParams(location.search);
+let W = 0, H = 0, K = 1;
+function misura() { K = Math.min(2, devicePixelRatio || 1); W = innerWidth; H = innerHeight; cv.width = W * K; cv.height = H * K; g.setTransform(K, 0, 0, K, 0, 0); }
+addEventListener('resize', misura); misura();
+const moneta = new Image(); moneta.src = 'oggetti/moneta.png';
+
+// ---------- mani ----------
+const DITA = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [0, 17, 18, 19, 20], [5, 9, 13, 17]];
+const PUNTE = [4, 8, 12, 16, 20], TINTE = [320, 45, 150, 195, 265];
+let hl = null, mani = [], specchio = false, verso = 'environment', flusso = null, ultimoT = -1, fps = 0, attivo = false;
+// dal punto della fotocamera (0-1) al punto sullo schermo, tenendo conto del ritaglio e dello specchio
+function suSchermo(p) {
+  const vw = cam.videoWidth || 1, vh = cam.videoHeight || 1, s = Math.max(W / vw, H / vh);
+  let x = (W - vw * s) / 2 + p.x * vw * s; const y = (H - vh * s) / 2 + p.y * vh * s;
+  if (specchio) x = W - x;
+  return { x, y };
+}
+function leggiMani() {
+  if (!hl || cam.readyState < 2 || cam.currentTime === ultimoT) return;
+  ultimoT = cam.currentTime;
+  let r; try { r = hl.detectForVideo(cam, performance.now()); } catch (e) { return; }
+  const nuove = (r.landmarks || []).map(lm => {
+    const p = lm.map(suSchermo), tg = Math.hypot(p[0].x - p[9].x, p[0].y - p[9].y) || 1;
+    const stretta = Math.hypot(p[4].x - p[8].x, p[4].y - p[8].y) / tg;
+    return { p, tg, stretta, cx: (p[4].x + p[8].x) / 2, cy: (p[4].y + p[8].y) / 2, palmo: { x: (p[0].x + p[5].x + p[17].x) / 3, y: (p[0].y + p[5].y + p[17].y) / 3 } };
+  });
+  // tengo memoria di «stava pizzicando» abbinando ogni mano nuova alla vecchia piu' vicina
+  for (const n of nuove) {
+    let best = null, bd = 1e9; for (const v of mani) { const d = Math.hypot(v.palmo.x - n.palmo.x, v.palmo.y - n.palmo.y); if (d < bd) { bd = d; best = v; } }
+    const prima = best && bd < 260 ? best : null;
+    n.pizzica = prima && prima.pizzica ? n.stretta < 0.55 : n.stretta < 0.36;      // due soglie: non sfarfalla
+    n.tiene = prima ? prima.tiene : null; if (prima) prima.usata = true;
+  }
+  for (const v of mani) if (!v.usata && v.tiene) v.tiene.mano = null;                 // mano sparita: la moneta resta dov'e'
+  mani = nuove;
+}
+
+// ---------- monete ----------
+let monete = [], prese = 0, scintille = [], ac = null;
+function suono(f1, f2, dur, vol) {
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); const o = ac.createOscillator(), v = ac.createGain();
+    o.frequency.setValueAtTime(f1, ac.currentTime); o.frequency.exponentialRampToValueAtTime(f2, ac.currentTime + dur);
+    v.gain.setValueAtTime(vol || .2, ac.currentTime); v.gain.exponentialRampToValueAtTime(.001, ac.currentTime + dur);
+    o.connect(v).connect(ac.destination); o.start(); o.stop(ac.currentTime + dur); } catch (e) {}
+}
+function nuoveMonete() {
+  monete = []; prese = 0;
+  for (let i = 0; i < 5; i++) monete.push({ x: W * (0.16 + 0.17 * i), y: H * (0.22 + 0.22 * ((i * 7) % 3) / 2), bx: 0, by: 0, fase: i * 1.7, mano: null, via: false });
+  for (const m of monete) { m.bx = m.x; m.by = m.y; }
+  scrivi();
+}
+function scrivi() { $('punti').textContent = 'Nella sacca: ' + prese + ' su 5'; $('stato').textContent = mani.length ? (mani.length === 2 ? 'Vedo due mani' : 'Vedo una mano') + ' · ' + fps.toFixed(0) + ' al secondo' : 'Metti una mano davanti alla fotocamera'; }
+const sacca = () => ({ x: W / 2, y: H - 70, r: 78 });
+function regole(dt, tt) {
+  const R = Math.max(54, Math.min(W, H) * 0.11);
+  for (const h of mani) {
+    if (h.tiene && h.tiene.via) h.tiene = null;
+    if (h.pizzica && !h.tiene) {                                    // prova a prendere la moneta libera piu' vicina alle dita
+      let best = null, bd = R * 1.15; for (const m of monete) { if (m.via || m.mano) continue; const d = Math.hypot(m.x - h.cx, m.y - h.cy); if (d < bd) { bd = d; best = m; } }
+      if (best) { h.tiene = best; best.mano = h; suono(520, 880, .12); try { navigator.vibrate(30); } catch (e) {} }
+    }
+    if (h.tiene) {
+      const m = h.tiene; m.mano = h;
+      if (h.pizzica) { m.x += (h.cx - m.x) * Math.min(1, dt * 18); m.y += (h.cy - m.y) * Math.min(1, dt * 18); }
+      else {                                                         // dita aperte: la lascia
+        const s = sacca(); h.tiene = null; m.mano = null;
+        if (Math.hypot(m.x - s.x, m.y - s.y) < s.r + 30) { m.via = true; prese++; suono(660, 1760, .4); try { navigator.vibrate([30, 30, 90]); } catch (e) {}
+          for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28, v = 2 + Math.random() * 8; scintille.push({ x: m.x, y: m.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 3, t: 1, h: 45 }); }
+          if (prese >= 5) setTimeout(nuoveMonete, 2600); }
+        else { m.bx = m.x; m.by = m.y; suono(300, 200, .15, .1); }
+      }
+    }
+  }
+  for (const m of monete) if (!m.via && !m.mano) { m.x = m.bx + 8 * Math.sin(tt * 1.1 + m.fase); m.y = m.by + 10 * Math.sin(tt * 1.6 + m.fase * 2); }
+}
+
+// ---------- disegno ----------
+function filo(a, b, tinta, largo, alfa) { g.strokeStyle = 'hsla(' + tinta + ',100%,62%,' + alfa + ')'; g.lineWidth = largo; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke(); }
+function sfera(x, y, r, tinta, tt) {
+  const gr = g.createRadialGradient(x, y, r * .1, x, y, r); gr.addColorStop(0, 'hsla(' + tinta + ',100%,70%,.05)'); gr.addColorStop(.75, 'hsla(' + tinta + ',100%,65%,.16)'); gr.addColorStop(1, 'hsla(' + tinta + ',100%,70%,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fill();
+  g.strokeStyle = 'hsla(' + tinta + ',100%,75%,.55)'; g.lineWidth = 1.5;
+  for (let i = 0; i < 4; i++) { g.beginPath(); g.ellipse(x, y, r * .92, r * .92 * Math.abs(Math.cos(tt * .9 + i * .8)), i * .8 + tt * .3, 0, 6.3); g.stroke(); }
+}
+function disegna(tt) {
+  g.clearRect(0, 0, W, H);
+  // sacca
+  const s = sacca(); g.strokeStyle = '#ffd34dcc'; g.lineWidth = 4; g.setLineDash([12, 10]); g.beginPath(); g.arc(s.x, s.y, s.r, 0, 6.3); g.stroke(); g.setLineDash([]);
+  g.font = '700 17px system-ui'; g.textAlign = 'center'; g.fillStyle = '#ffd34d'; g.fillText('sacca', s.x, s.y + 6);
+  g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+  // fili fra le due mani, come nel video: punta con punta e incrociati
+  if (mani.length === 2) {
+    const A = mani[0].p, B = mani[1].p;
+    PUNTE.forEach((k, i) => { filo(A[k], B[k], TINTE[i] + tt * 40, 7, .22); filo(A[k], B[k], TINTE[i] + tt * 40, 2.2, .95); });
+    filo(A[4], B[20], 60 + tt * 40, 1.6, .7); filo(A[20], B[4], 200 + tt * 40, 1.6, .7); filo(A[0], B[0], 0, 1.2, .5);
+    const d = Math.hypot(mani[0].palmo.x - mani[1].palmo.x, mani[0].palmo.y - mani[1].palmo.y);
+    if (d < Math.max(W, H) * .5) { sfera(mani[0].palmo.x, mani[0].palmo.y, mani[0].tg * 1.1, 185, tt); sfera(mani[1].palmo.x, mani[1].palmo.y, mani[1].tg * 1.1, 185, tt + 2); }
+    for (const k of PUNTE) if (Math.random() < .5) { const a = Math.random(), p = { x: A[k].x + (B[k].x - A[k].x) * a, y: A[k].y + (B[k].y - A[k].y) * a }; scintille.push({ x: p.x, y: p.y, vx: (Math.random() - .5) * 2, vy: (Math.random() - .5) * 2, t: .6, h: (tt * 40 + a * 300) % 360 }); }
+  }
+  // scheletro luminoso di ogni mano
+  mani.forEach((h, j) => {
+    DITA.forEach((d, i) => { for (let q = 0; q + 1 < d.length; q++) { filo(h.p[d[q]], h.p[d[q + 1]], TINTE[i % 5] + j * 40, 9, .16); filo(h.p[d[q]], h.p[d[q + 1]], TINTE[i % 5] + j * 40, 2.4, .95); } });
+    for (const k of PUNTE) { g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.arc(h.p[k].x, h.p[k].y, 4.5, 0, 6.3); g.fill(); }
+    g.strokeStyle = h.pizzica ? 'rgba(255,211,77,.95)' : 'rgba(255,255,255,.35)'; g.lineWidth = h.pizzica ? 4 : 2; g.beginPath(); g.arc(h.cx, h.cy, h.pizzica ? 20 : 30, 0, 6.3); g.stroke();
+  });
+  g.restore();
+  // monete
+  const sz = Math.max(96, Math.min(W, H) * 0.2);
+  for (const m of monete) { if (m.via) continue;
+    const gr = g.createRadialGradient(m.x, m.y, 0, m.x, m.y, sz * .8); gr.addColorStop(0, 'rgba(255,200,60,' + (m.mano ? .7 : .4) + ')'); gr.addColorStop(1, 'rgba(255,200,60,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(m.x, m.y, sz * .8, 0, 6.3); g.fill();
+    const f = Math.floor(tt * 11 + m.fase * 5) % 24;
+    if (moneta.complete && moneta.naturalWidth) g.drawImage(moneta, f * 160, 0, 160, 160, m.x - sz / 2, m.y - sz / 2, sz, sz); else { g.fillStyle = '#ffc83c'; g.beginPath(); g.arc(m.x, m.y, 30, 0, 6.3); g.fill(); }
+  }
+  g.save(); g.globalCompositeOperation = 'lighter';
+  scintille = scintille.filter(p => p.t > 0); if (scintille.length > 500) scintille.splice(0, scintille.length - 500);
+  for (const p of scintille) { p.x += p.vx; p.y += p.vy; p.vy += .12; p.t -= .025; g.fillStyle = 'hsla(' + p.h + ',100%,65%,' + Math.max(0, p.t) + ')'; g.beginPath(); g.arc(p.x, p.y, 3.5 * p.t + 1, 0, 6.3); g.fill(); }
+  g.restore();
+  if (prese >= 5) { g.font = '700 30px system-ui'; g.textAlign = 'center'; g.lineWidth = 6; g.strokeStyle = '#000c'; g.strokeText('Le hai prese tutte!', W / 2, H * .45); g.fillStyle = '#ffd34d'; g.fillText('Le hai prese tutte!', W / 2, H * .45); }
+}
+let tPrima = 0, conta = 0, tConta = 0;
+function quadro(ms) {
+  requestAnimationFrame(quadro); if (!attivo) return;
+  const tt = ms / 1000, dt = Math.min(.1, tt - tPrima); tPrima = tt;
+  const prima = ultimoT; leggiMani(); if (ultimoT !== prima) conta++;
+  if (tt - tConta > 1) { fps = conta / (tt - tConta); conta = 0; tConta = tt; scrivi(); }
+  regole(dt, tt); disegna(tt);
+}
+requestAnimationFrame(quadro);
+
+// ---------- avvio ----------
+async function fotocamera() {
+  if (flusso) flusso.getTracks().forEach(t => t.stop());
+  flusso = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: verso }, width: { ideal: 960 }, height: { ideal: 720 } }, audio: false });
+  cam.srcObject = flusso; await cam.play();
+  const f = flusso.getVideoTracks()[0].getSettings().facingMode;
+  specchio = f ? f === 'user' : verso === 'user'; cam.classList.toggle('specchio', specchio);
+}
+async function parti() {
+  $('err').textContent = 'Carico il riconoscimento delle mani (qualche secondo)…'; $('vai').disabled = true;
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {}
+  try {
+    const fs = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+    const opz = d => ({ baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate: d }, runningMode: 'VIDEO', numHands: 2 });
+    try { hl = await HandLandmarker.createFromOptions(fs, opz('GPU')); } catch (e) { hl = await HandLandmarker.createFromOptions(fs, opz('CPU')); }
+  } catch (e) { $('err').textContent = 'Non riesco a caricare il riconoscimento delle mani: controlla internet e riprova.'; $('vai').disabled = false; return; }
+  try {
+    if (PAR.get('video')) { cam.src = PAR.get('video'); cam.loop = true; await cam.play(); }      // per le prove: un filmato al posto della fotocamera
+    else { verso = /android|iphone|ipad/i.test(navigator.userAgent) ? 'environment' : 'user'; await fotocamera(); $('gira').style.display = 'block'; }
+  } catch (e) { $('err').textContent = 'La fotocamera non si è accesa: controlla il permesso e riprova.'; $('vai').disabled = false; return; }
+  $('menu').style.display = 'none'; attivo = true; nuoveMonete();
+}
+$('vai').onclick = parti;
+$('gira').onclick = async () => { verso = verso === 'user' ? 'environment' : 'user'; try { await fotocamera(); } catch (e) {} };
+window._m = { get mani() { return mani; }, get monete() { return monete; }, get prese() { return prese; }, get fps() { return fps; }, parti };
+</script>
+<script src="chrome.js"></script>
+</body>
+</html>
